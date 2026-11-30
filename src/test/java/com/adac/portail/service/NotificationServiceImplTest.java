@@ -41,6 +41,9 @@ class NotificationServiceImplTest {
     @Mock
     private NotificationMapper notificationMapper;
 
+    @Mock
+    private NotificationEmailDispatcher emailDispatcher;
+
     @InjectMocks
     private NotificationServiceImpl notificationService;
 
@@ -68,6 +71,65 @@ class NotificationServiceImplTest {
         assertThat(saved.getContent()).isEqualTo("Nouveau message de Jane");
         assertThat(saved.getEntityType()).isEqualTo(EntityType.MESSAGE);
         assertThat(saved.getEntityId()).isEqualTo(1L);
+    }
+
+    // M2, M3 (decisions-emails.md) : chaque notification part aussi par e-mail, avec un lien vers la page concernée.
+    @Test
+    void notifyEmailsTheRecipientWithALinkToTheConversation() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+
+        notificationService.notify(5L, NotificationType.NEW_MESSAGE, "Nouveau message de Jane",
+                EntityType.MESSAGE, 1L);
+
+        verify(emailDispatcher).send(recipient, "Nouveau message de Jane", "/messages/1");
+    }
+
+    @Test
+    void notifyEmailsALinkToTheFormationForAFormationNotification() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+
+        notificationService.notify(5L, NotificationType.DOCUMENT_UPLOADED, "Nouveau document déposé : a.pdf",
+                EntityType.FORMATION, 7L);
+
+        verify(emailDispatcher).send(recipient, "Nouveau document déposé : a.pdf", "/formations/7");
+    }
+
+    @Test
+    void notifyEmailsALinkToTheNotificationsPageWhenThereIsNoTarget() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+
+        notificationService.notify(5L, NotificationType.NEW_MESSAGE, "Nouveau message", null, null);
+
+        verify(emailDispatcher).send(recipient, "Nouveau message", "/notifications");
+    }
+
+    // M4 : pas de deuxième e-mail tant qu'une notification du même type pour la même chose est non lue.
+    @Test
+    void notifySkipsTheEmailWhileTheSameNotificationIsStillUnreadButStillSavesIt() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+        when(notificationRepository.existsByRecipientAndTypeAndEntityTypeAndEntityIdAndIsReadFalseAndDeletedFromBellFalse(
+                recipient, NotificationType.NEW_MESSAGE, EntityType.MESSAGE, 1L)).thenReturn(true);
+
+        notificationService.notify(5L, NotificationType.NEW_MESSAGE, "Nouveau message de Jane",
+                EntityType.MESSAGE, 1L);
+
+        verify(notificationRepository).save(any(Notification.class));
+        verify(emailDispatcher, never()).send(any(), any(), any());
+    }
+
+    @Test
+    void notifyEmailsTheTruncatedContent() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+        String longContent = "a".repeat(300);
+
+        notificationService.notify(5L, NotificationType.DOCUMENT_UPLOADED, longContent, EntityType.FORMATION, 7L);
+
+        verify(emailDispatcher).send(recipient, "a".repeat(255), "/formations/7");
     }
 
     @Test

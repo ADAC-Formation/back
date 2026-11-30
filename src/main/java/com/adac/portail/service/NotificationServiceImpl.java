@@ -16,6 +16,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -27,23 +29,60 @@ public class NotificationServiceImpl implements NotificationService {
 
     private static final int CONTENT_MAX_LENGTH = 255;
     private static final String NOT_FOUND_MESSAGE = "Notification introuvable";
+    private static final String NOTIFICATIONS_PATH = "/notifications";
 
     private final NotificationRepository notificationRepository;
     private final UserRepository userRepository;
     private final NotificationMapper notificationMapper;
+    private final NotificationEmailDispatcher emailDispatcher;
 
     @Override
     @Transactional
     public void notify(Long recipientId, NotificationType type, String content, EntityType entityType, Long entityId) {
         User recipient = userRepository.findById(recipientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Utilisateur introuvable"));
+        // Lu avant l'enregistrement, sinon la nouvelle notification se trouverait elle-même.
+        boolean sameNotificationStillUnread = notificationRepository
+                .existsByRecipientAndTypeAndEntityTypeAndEntityIdAndIsReadFalseAndDeletedFromBellFalse(
+                        recipient, type, entityType, entityId);
+        String storedContent = truncate(content);
         notificationRepository.save(Notification.builder()
                 .recipient(recipient)
                 .type(type)
-                .content(truncate(content))
+                .content(storedContent)
                 .entityType(entityType)
                 .entityId(entityId)
                 .build());
+        if (!sameNotificationStillUnread) {
+            emailAfterCommit(recipient, storedContent, pathFor(entityType, entityId));
+        }
+    }
+
+    // Chaque notification part aussi par e-mail, sauf si une notification non lue du même type pour la même chose
+    // en a déjà annoncé une (décisions M2 et M4 du front). Après le commit : jamais d'e-mail pour une notification
+    // annulée par un rollback.
+    private void emailAfterCommit(User recipient, String content, String path) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            emailDispatcher.send(recipient, content, path);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                emailDispatcher.send(recipient, content, path);
+            }
+        });
+    }
+
+    // Mêmes cibles que la cloche du front (notificationTargets.js) : MESSAGE = l'autre participant.
+    private static String pathFor(EntityType entityType, Long entityId) {
+        if (entityType == null || entityId == null) {
+            return NOTIFICATIONS_PATH;
+        }
+        return switch (entityType) {
+            case MESSAGE -> "/messages/" + entityId;
+            case FORMATION -> "/formations/" + entityId;
+        };
     }
 
     @Override

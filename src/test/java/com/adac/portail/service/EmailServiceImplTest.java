@@ -45,6 +45,10 @@ class EmailServiceImplTest {
     @InjectMocks
     private EmailServiceImpl emailService;
 
+    private static final String FRONTEND_URL = "https://portail.adac.asso.fr";
+    // M6 : l'adresse est encodée dans le lien, pour qu'un « + » ou un « @ » ne casse pas le paramètre.
+    private static final String ACTIVATION_URL = FRONTEND_URL + "/activation?email=stagiaire%40adac.fr";
+
     private User user;
 
     @BeforeEach
@@ -52,6 +56,7 @@ class EmailServiceImplTest {
 
         lenient().when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
         ReflectionTestUtils.setField(emailService, "fromAddress", "no-reply@adac.fr");
+        ReflectionTestUtils.setField(emailService, "frontendUrl", FRONTEND_URL);
 
         user = User.builder()
                 .id(1L)
@@ -65,7 +70,7 @@ class EmailServiceImplTest {
 
     @Test
     void sendActivationEmailSendsCorrectlyAddressedHtmlMessage() throws Exception {
-        when(templateBuilder.buildActivationEmail("Jane", "123456")).thenReturn("<html>code 123456</html>");
+        when(templateBuilder.buildActivationEmail("Jane", "123456", ACTIVATION_URL)).thenReturn("<html>code 123456</html>");
 
         emailService.sendActivationEmail(user, "123456");
 
@@ -78,9 +83,20 @@ class EmailServiceImplTest {
     }
 
     @Test
+    void sendActivationEmailEncodesAPlusSignInTheActivationLink() {
+        user.setEmail("jane+test@adac.fr");
+        when(templateBuilder.buildActivationEmail("Jane", "123456",
+                FRONTEND_URL + "/activation?email=jane%2Btest%40adac.fr")).thenReturn("<html></html>");
+
+        emailService.sendActivationEmail(user, "123456");
+
+        verify(mailSender).send(any(MimeMessage.class));
+    }
+
+    @Test
     void sendActivationEmailAlwaysSendsEvenWithNotificationsDisabled() {
         user.setEmailNotificationsEnabled(false);
-        when(templateBuilder.buildActivationEmail("Jane", "123456")).thenReturn("<html>code 123456</html>");
+        when(templateBuilder.buildActivationEmail("Jane", "123456", ACTIVATION_URL)).thenReturn("<html>code 123456</html>");
 
         emailService.sendActivationEmail(user, "123456");
 
@@ -111,7 +127,7 @@ class EmailServiceImplTest {
     @Test
     void sendActivationEmailPropagatesMailExceptionRatherThanSwallowingIt() {
 
-        when(templateBuilder.buildActivationEmail(any(), any())).thenReturn("<html></html>");
+        when(templateBuilder.buildActivationEmail(any(), any(), any())).thenReturn("<html></html>");
         doThrow(new MailSendException("boom")).when(mailSender).send(any(MimeMessage.class));
 
         assertThatThrownBy(() -> emailService.sendActivationEmail(user, "123456"))
@@ -121,7 +137,7 @@ class EmailServiceImplTest {
     @Test
     void sendActivationEmailWrapsAMalformedAddressAsMailPreparationException() {
         user.setEmail("not an address");
-        when(templateBuilder.buildActivationEmail(any(), any())).thenReturn("<html></html>");
+        when(templateBuilder.buildActivationEmail(any(), any(), any())).thenReturn("<html></html>");
 
         assertThatThrownBy(() -> emailService.sendActivationEmail(user, "123456"))
                 .isInstanceOf(MailPreparationException.class);
@@ -131,9 +147,9 @@ class EmailServiceImplTest {
 
     @Test
     void sendNotificationEmailWithToggleEnabledSendsTheEmail() throws Exception {
-        when(templateBuilder.buildNotificationEmail("Nouveau message")).thenReturn("<html>Nouveau message</html>");
+        when(templateBuilder.buildNotificationEmail("Nouveau message", FRONTEND_URL + "/messages/3")).thenReturn("<html>Nouveau message</html>");
 
-        emailService.sendNotificationEmail(user, "Nouveau message");
+        emailService.sendNotificationEmail(user, "Nouveau message", "/messages/3");
 
         MimeMessage sent = captureSentMessage();
         assertThat(sent.getSubject()).isEqualTo("Nouvelle notification ADAC");
@@ -144,9 +160,9 @@ class EmailServiceImplTest {
     @Test
     void sendNotificationEmailAlwaysSendsEvenWithNotificationsDisabled() throws Exception {
         user.setEmailNotificationsEnabled(false);
-        when(templateBuilder.buildNotificationEmail("Nouveau message")).thenReturn("<html>Nouveau message</html>");
+        when(templateBuilder.buildNotificationEmail("Nouveau message", FRONTEND_URL + "/messages/3")).thenReturn("<html>Nouveau message</html>");
 
-        emailService.sendNotificationEmail(user, "Nouveau message");
+        emailService.sendNotificationEmail(user, "Nouveau message", "/messages/3");
 
         MimeMessage sent = captureSentMessage();
         assertThat(sent.getSubject()).isEqualTo("Nouvelle notification ADAC");

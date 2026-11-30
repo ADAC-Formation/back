@@ -24,6 +24,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -121,6 +125,28 @@ class MessageNotificationIntegrationTest {
         assertThat(notificationsOf(secondRecipient))
                 .extracting(Notification::getType)
                 .containsExactly(NotificationType.NEW_MESSAGE);
+    }
+
+    private void sendIndividualMessage(String content) {
+        SendMessageRequest request = new SendMessageRequest();
+        request.setContent(content);
+        request.setRecipientIds(List.of(firstRecipient.getId()));
+        messageService.sendMessage(new AdacUserDetails(sender), request);
+    }
+
+    // M2 et M4 (decisions-emails.md), sur une vraie transaction : l'e-mail part après le commit, hors du fil de la
+    // requête, et une seule fois tant que la notification précédente n'est pas lue.
+    @Test
+    void aMessageEmailsTheRecipientOnceUntilTheNotificationIsRead() {
+        sendIndividualMessage("Bonjour");
+        sendIndividualMessage("Vous êtes là ?");
+
+        verify(mailSender, after(1000).times(1)).send(any(MimeMessage.class));
+
+        jdbcTemplate.update("update notifications set is_read = true where recipient_id = ?", firstRecipient.getId());
+        sendIndividualMessage("Je vous relance");
+
+        verify(mailSender, timeout(5000).times(2)).send(any(MimeMessage.class));
     }
 
     @Test

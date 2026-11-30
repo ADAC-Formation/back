@@ -2,6 +2,8 @@ package com.adac.portail.repository;
 
 import com.adac.portail.entity.Notification;
 import com.adac.portail.entity.User;
+import com.adac.portail.entity.enums.EntityType;
+import com.adac.portail.entity.enums.NotificationType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -19,6 +21,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findTop50ByRecipientAndIsReadFalseAndDeletedFromBellFalseOrderByCreatedAtDesc(User recipient);
 
     long countByRecipientAndIsReadFalseAndDeletedFromBellFalse(User recipient);
+
+    boolean existsByRecipientAndTypeAndEntityTypeAndEntityIdAndIsReadFalseAndDeletedFromBellFalse(
+            User recipient, NotificationType type, EntityType entityType, Long entityId);
 
     Optional<Notification> findByIdAndRecipient(Long id, User recipient);
 

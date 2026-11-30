@@ -31,6 +31,9 @@ spring:
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  # Domaine public du portail : défaut en dur pour ne demander aucune variable de plus au déploiement ;
+  # APP_FRONTEND_URL le remplace si le domaine change.
+  frontend-url: ${APP_FRONTEND_URL:https://portail.adac.asso.fr}
 
 # No defaults: a prod deploy missing a Supabase env var must fail at startup, not on the first
 # upload (matches the DB_URL/CORS_ALLOWED_ORIGINS convention below) — see TICKET-007 review.
