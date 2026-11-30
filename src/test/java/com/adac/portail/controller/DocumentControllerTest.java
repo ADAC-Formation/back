@@ -54,7 +54,7 @@ class DocumentControllerTest {
     @WithMockAdacUser(role = Role.SUPER_ADMIN)
     void uploadValidFileWithFormationIdReturnsCreated() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "programme.pdf", "application/pdf", "contenu".getBytes());
-        when(documentService.uploadDocument(any(), eq(1L), isNull(), any()))
+        when(documentService.uploadDocument(any(), eq(1L), isNull(), isNull(), any()))
                 .thenReturn(DocumentResponse.builder().id(1L).fileName("programme.pdf").build());
 
         mockMvc.perform(multipart("/api/documents").file(file).param("formationId", "1"))
@@ -68,7 +68,7 @@ class DocumentControllerTest {
     void uploadWithBothTargetsReturnsBadRequest() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "programme.pdf", "application/pdf", "contenu".getBytes());
         doThrow(new BadRequestException("Un document ne peut pas être lié aux deux"))
-                .when(documentService).uploadDocument(any(), eq(1L), eq(2L), any());
+                .when(documentService).uploadDocument(any(), eq(1L), eq(2L), isNull(), any());
 
         mockMvc.perform(multipart("/api/documents").file(file)
                         .param("formationId", "1").param("inscriptionId", "2"))
@@ -80,7 +80,7 @@ class DocumentControllerTest {
     void uploadWithNeitherTargetReturnsBadRequest() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "programme.pdf", "application/pdf", "contenu".getBytes());
         doThrow(new BadRequestException("Un document doit être lié à une formation ou une inscription"))
-                .when(documentService).uploadDocument(any(), isNull(), isNull(), any());
+                .when(documentService).uploadDocument(any(), isNull(), isNull(), isNull(), any());
 
         mockMvc.perform(multipart("/api/documents").file(file))
                 .andExpect(status().isBadRequest());
@@ -91,7 +91,7 @@ class DocumentControllerTest {
     void uploadWithDisallowedFileTypeReturnsBadRequest() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "malware.exe", "application/octet-stream", "x".getBytes());
         doThrow(new BadRequestException("Format non autorisé"))
-                .when(documentService).uploadDocument(any(), eq(1L), isNull(), any());
+                .when(documentService).uploadDocument(any(), eq(1L), isNull(), isNull(), any());
 
         mockMvc.perform(multipart("/api/documents").file(file).param("formationId", "1"))
                 .andExpect(status().isBadRequest())
@@ -103,16 +103,40 @@ class DocumentControllerTest {
     void uploadOnAnotherFormateursFormationReturnsForbidden() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "programme.pdf", "application/pdf", "contenu".getBytes());
         doThrow(new UnauthorizedException("Vous ne pouvez déposer un document que sur vos propres formations"))
-                .when(documentService).uploadDocument(any(), eq(1L), isNull(), any());
+                .when(documentService).uploadDocument(any(), eq(1L), isNull(), isNull(), any());
 
         mockMvc.perform(multipart("/api/documents").file(file).param("formationId", "1"))
                 .andExpect(status().isForbidden());
     }
 
+    // NOTES-07 : fichiers « Parcours et qualifications » d'un formateur, cible userId.
+    @Test
+    @WithMockAdacUser(role = Role.ADMIN)
+    void uploadWithUserIdPassesItToTheService() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "cv.pdf", "application/pdf", "contenu".getBytes());
+        when(documentService.uploadDocument(any(), isNull(), isNull(), eq(12L), any()))
+                .thenReturn(DocumentResponse.builder().id(3L).userId(12L).build());
+
+        mockMvc.perform(multipart("/api/documents").file(file).param("userId", "12"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.userId").value(12));
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.SUPER_ADMIN)
+    void getDocumentsByUserIdReturnsListFromService() throws Exception {
+        when(documentService.getDocuments(isNull(), isNull(), eq(12L), any()))
+                .thenReturn(List.of(DocumentResponse.builder().id(3L).userId(12L).build()));
+
+        mockMvc.perform(get("/api/documents").param("userId", "12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].userId").value(12));
+    }
+
     @Test
     @WithMockAdacUser(role = Role.STAGIAIRE)
     void getDocumentsByFormationIdReturnsListFromService() throws Exception {
-        when(documentService.getDocuments(eq(1L), isNull(), any()))
+        when(documentService.getDocuments(eq(1L), isNull(), isNull(), any()))
                 .thenReturn(List.of(DocumentResponse.builder().id(1L).build()));
 
         mockMvc.perform(get("/api/documents").param("formationId", "1"))
@@ -124,7 +148,7 @@ class DocumentControllerTest {
     @WithMockAdacUser(role = Role.STAGIAIRE)
     void getDocumentsWithoutAnyParamReturnsBadRequest() throws Exception {
         doThrow(new BadRequestException("Fournir formationId ou inscriptionId"))
-                .when(documentService).getDocuments(isNull(), isNull(), any());
+                .when(documentService).getDocuments(isNull(), isNull(), isNull(), any());
 
         mockMvc.perform(get("/api/documents")).andExpect(status().isBadRequest());
     }
@@ -133,7 +157,7 @@ class DocumentControllerTest {
     @WithMockAdacUser(role = Role.STAGIAIRE)
     void getDocumentsForFormationNotEnrolledReturnsForbidden() throws Exception {
         doThrow(new UnauthorizedException("Vous n'êtes pas inscrit à cette formation"))
-                .when(documentService).getDocuments(eq(404L), isNull(), any());
+                .when(documentService).getDocuments(eq(404L), isNull(), isNull(), any());
 
         mockMvc.perform(get("/api/documents").param("formationId", "404")).andExpect(status().isForbidden());
     }

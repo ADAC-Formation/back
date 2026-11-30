@@ -614,11 +614,16 @@ journalisé sans faire échouer la désinscription. Refusé sur une formation ar
 
 ## 6. Documents
 
+Un document est rattaché à **exactement une** cible : une formation (`formationId`), une inscription (`inscriptionId`) ou le compte d'un formateur (`userId`, section « Parcours et qualifications » : CV, diplômes — indicateur Qualiopi 21, NOTES-07 du front). Droits sur un compte formateur : `SUPER_ADMIN` sur tout compte formateur ; `ADMIN` sur son propre compte seulement (y compris un fichier qu'y a déposé la chargée de formation) ; tout autre appelant `403`. `userId` d'un compte inconnu → `404` ; d'un compte qui n'est pas `ADMIN` → `400`.
+
 ### GET /api/documents
 Liste des documents selon le contexte.
 ```json
-// Query params : ?formationId=1 | ?inscriptionId=3
+// Query params : ?formationId=1 | ?inscriptionId=3 | ?userId=12 — exactement un
 // 200 OK → DocumentResponse[]
+// 400 — aucun ou plusieurs paramètres ; userId qui n'est pas un formateur
+// 403 — userId : ni la chargée de formation ni le formateur lui-même
+// 404 — userId : compte inconnu
 ```
 
 ### POST /api/documents
@@ -629,19 +634,24 @@ Uploader un document.
 //   file: File
 //   formationId: number (nullable)
 //   inscriptionId: number (nullable)
-//   — exactement un des deux doit être renseigné
+//   userId: number (nullable) — compte d'un formateur (« Parcours et qualifications »)
+//   — exactement un des trois doit être renseigné
 
 // Rôles :
-//   SUPER_ADMIN → formationId ou inscriptionId
-//   ADMIN → formationId uniquement (ses formations)
+//   SUPER_ADMIN → formationId, inscriptionId ou userId (tout compte formateur)
+//   ADMIN → formationId (ses formations) ou userId (son propre compte)
 //   STAGIAIRE → inscriptionId uniquement (ses inscriptions)
+
+// Dépôt d'un formateur sur son propre compte : notification QUALIFICATION_UPLOADED à chaque
+// SUPER_ADMIN actif, dans la cloche seulement (aucun e-mail) — voir § 8. Dépôt de la chargée : aucune notification.
 
 // 201 Created → DocumentResponse
 // Formats acceptés : pdf, jpg, jpeg, png, docx, xlsx — 10 Mo max
 // 400 — type de fichier non autorisé ou taille dépassée
 // 403 — droits insuffisants
-// 404 — formation ou inscription inconnue
-// 409 — formation archivée (dépôt refusé)
+// 404 — formation, inscription ou compte inconnu
+// 409 — formation archivée, ou compte formateur suspendu (inactif après une activation ; un compte
+//       jamais activé accepte les dépôts)
 ```
 
 ### GET /api/documents/{id}/download
@@ -654,7 +664,9 @@ Télécharger un fichier.
 
 ### DELETE /api/documents/{id}
 Supprimer un document (SUPER_ADMIN : tous ; ADMIN : uniquement ses propres uploads, quelle que soit
-la formation ; STAGIAIRE : uniquement ses propres uploads).
+la formation, et tous les fichiers de son propre compte ; STAGIAIRE : uniquement ses propres uploads).
+Téléchargement et suppression d'un fichier de compte suivent les droits du compte ; un compte suspendu
+garde ses fichiers.
 ```json
 // 204 No Content
 // 403 — STAGIAIRE ou ADMIN sur un document qu'il n'a pas lui-même uploadé
@@ -791,9 +803,9 @@ Marquer un message comme lu — un seul message, pas tout le fil de conversation
 > — il n'existe pas d'endpoint pour récupérer un message unique, donc la navigation "cliquer la
 > notification" doit rouvrir le fil, pas un message isolé (TICKET-029).
 
-**Types** : `NEW_MESSAGE` (tout message reçu, groupé compris), `DOCUMENT_UPLOADED` (document déposé sur une formation ou pour un stagiaire), `FORMATION_ENROLLED` (inscription à une formation : « Vous êtes inscrit(e) à la formation « Intitulé » du jj/mm/aaaa », `entityType = 'FORMATION'`). `FORMATION_UPDATED` existe mais rien ne le crée.
+**Types** : `NEW_MESSAGE` (tout message reçu, groupé compris), `DOCUMENT_UPLOADED` (document déposé sur une formation ou pour un stagiaire), `FORMATION_ENROLLED` (inscription à une formation : « Vous êtes inscrit(e) à la formation « Intitulé » du jj/mm/aaaa », `entityType = 'FORMATION'`). `FORMATION_UPDATED` existe mais rien ne le crée. `QUALIFICATION_UPLOADED` (un formateur a déposé un fichier sur son compte : « Prénom Nom a ajouté un fichier à son parcours et ses qualifications », `entityType = 'USER'`, `entityId` = id du formateur ; destinataires : les `SUPER_ADMIN` actifs).
 
-**E-mail** : chaque notification part aussi par e-mail à son destinataire, quel que soit son rôle et `emailNotificationsEnabled`, **sauf** à un compte suspendu (inactif après une activation ; un compte jamais activé les reçoit) et s'il a déjà une notification non lue (et non retirée de la cloche) du même `type`, `entityType` et `entityId` : un seul e-mail tant qu'il n'a pas lu. L'e-mail reprend `content` et un bouton « Ouvrir le portail » vers la page concernée (`/messages/{entityId}`, `/formations/{entityId}`, sinon `/notifications`), jamais le corps d'un message. Il part après le commit, hors du fil de la requête : un échec d'envoi est journalisé et ne fait jamais échouer l'action.
+**E-mail** : chaque notification part aussi par e-mail à son destinataire (**sauf le type `QUALIFICATION_UPLOADED`**, qui reste dans la cloche), quel que soit son rôle et `emailNotificationsEnabled`, **sauf** à un compte suspendu (inactif après une activation ; un compte jamais activé les reçoit) et s'il a déjà une notification non lue (et non retirée de la cloche) du même `type`, `entityType` et `entityId` : un seul e-mail tant qu'il n'a pas lu. L'e-mail reprend `content` et un bouton « Ouvrir le portail » vers la page concernée (`/messages/{entityId}`, `/formations/{entityId}`, `/admin/formateurs/{entityId}`, sinon `/notifications`), jamais le corps d'un message. Il part après le commit, hors du fil de la requête : un échec d'envoi est journalisé et ne fait jamais échouer l'action.
 
 ### GET /api/notifications
 Toutes les notifications (page plein écran — conservées, non supprimables).
@@ -933,6 +945,7 @@ pièce jointe (`capture.png|jpg|webp`).
 | uploadedBy | UploaderResponse | `{ id, prenom, nom }` | uniquement ces 3 champs (pas d'e-mail ni de rôle) ; le téléchargement passe par `GET /api/documents/{id}/download` |
 | formationId | Long (nullable) | `number \| null` | |
 | inscriptionId | Long (nullable) | `number \| null` | |
+| userId | Long (nullable) | `number \| null` | compte formateur propriétaire (« Parcours et qualifications ») ; `null` pour un document de formation ou d'inscription |
 | createdAt | LocalDateTime | string | ISO 8601 |
 
 ### MessageResponse
@@ -969,9 +982,9 @@ pièce jointe (`capture.png|jpg|webp`).
 | Champ Java | Type Java | Type JS | Notes |
 |---|---|---|---|
 | id | Long | number | |
-| type | NotificationType (enum) | string | `'NEW_MESSAGE'`, `'DOCUMENT_UPLOADED'`, `'FORMATION_ENROLLED'` (`'FORMATION_UPDATED'` jamais créé) ; une valeur inconnue doit rester affichable |
+| type | NotificationType (enum) | string | `'NEW_MESSAGE'`, `'DOCUMENT_UPLOADED'`, `'FORMATION_ENROLLED'`, `'QUALIFICATION_UPLOADED'` (`'FORMATION_UPDATED'` jamais créé) ; une valeur inconnue doit rester affichable |
 | content | String | string | texte lisible ex: "Nouveau message de Marie" |
-| entityType | EntityType (enum) | string | `'FORMATION' \| 'MESSAGE'` |
+| entityType | EntityType (enum) | string | `'FORMATION' \| 'MESSAGE' \| 'USER'` (`USER` : `entityId` = id d'un formateur) |
 | entityId | Long | number | pour la navigation |
 | isRead | boolean | boolean | |
 | createdAt | LocalDateTime | string | ISO 8601 |

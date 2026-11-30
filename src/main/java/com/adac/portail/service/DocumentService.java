@@ -8,9 +8,10 @@ import java.util.List;
 
 public interface DocumentService {
 
-    DocumentResponse uploadDocument(MultipartFile file, Long formationId, Long inscriptionId, AdacUserDetails principal);
+    DocumentResponse uploadDocument(MultipartFile file, Long formationId, Long inscriptionId, Long userId,
+                                    AdacUserDetails principal);
 
-    List<DocumentResponse> getDocuments(Long formationId, Long inscriptionId, AdacUserDetails principal);
+    List<DocumentResponse> getDocuments(Long formationId, Long inscriptionId, Long userId, AdacUserDetails principal);
 
     DownloadedDocument downloadDocument(Long id, AdacUserDetails principal);
 

@@ -39,31 +39,32 @@ public class DocumentController {
 
     private final DocumentService documentService;
 
-    @Operation(summary = "Upload a document", description = "multipart/form-data. Exactly one of formationId/inscriptionId. SUPER_ADMIN either; ADMIN formationId (own formations) only; STAGIAIRE inscriptionId (own) only.")
+    @Operation(summary = "Upload a document", description = "multipart/form-data. Exactly one of formationId/inscriptionId/userId. SUPER_ADMIN any; ADMIN formationId (own formations) or userId (own account); STAGIAIRE inscriptionId (own) only. userId = a formateur account (Parcours et qualifications).")
     @ApiResponse(responseCode = "201", description = "Created",
             content = @Content(schema = @Schema(implementation = DocumentResponse.class)))
-    @ApiResponse(responseCode = "400", description = "Both or neither target given, disallowed format, or file too large",
+    @ApiResponse(responseCode = "400", description = "Not exactly one target, account is not a formateur, disallowed format, or file too large",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Insufficient role for this target",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(responseCode = "404", description = "No such formation or inscription",
+    @ApiResponse(responseCode = "404", description = "No such formation, inscription or account",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
-    @ApiResponse(responseCode = "409", description = "Formation is archived",
+    @ApiResponse(responseCode = "409", description = "Formation is archived, or formateur account is suspended",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<DocumentResponse> uploadDocument(
             @RequestParam("file") MultipartFile file,
             @RequestParam(required = false) Long formationId,
             @RequestParam(required = false) Long inscriptionId,
+            @RequestParam(required = false) Long userId,
             @AuthenticationPrincipal AdacUserDetails principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(documentService.uploadDocument(file, formationId, inscriptionId, principal));
+                .body(documentService.uploadDocument(file, formationId, inscriptionId, userId, principal));
     }
 
-    @Operation(summary = "List documents", description = "Exactly one of ?formationId or ?inscriptionId. Visibility scoped by caller role — see docs/tech.md § 6.")
+    @Operation(summary = "List documents", description = "Exactly one of ?formationId, ?inscriptionId or ?userId. Visibility scoped by caller role — see docs/tech.md § 6.")
     @ApiResponse(responseCode = "200", description = "OK",
             content = @Content(array = @ArraySchema(schema = @Schema(implementation = DocumentResponse.class))))
-    @ApiResponse(responseCode = "400", description = "Both or neither query param given",
+    @ApiResponse(responseCode = "400", description = "Not exactly one query param given, or account is not a formateur",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Insufficient role for this target",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -71,8 +72,9 @@ public class DocumentController {
     public ResponseEntity<List<DocumentResponse>> getDocuments(
             @RequestParam(required = false) Long formationId,
             @RequestParam(required = false) Long inscriptionId,
+            @RequestParam(required = false) Long userId,
             @AuthenticationPrincipal AdacUserDetails principal) {
-        return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, principal));
+        return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, userId, principal));
     }
 
     @Operation(summary = "Download a document", description = "Streams the file bytes, proxied from Supabase Storage.")
@@ -97,7 +99,7 @@ public class DocumentController {
                 .body(document.content());
     }
 
-    @Operation(summary = "Delete a document", description = "SUPER_ADMIN any document; ADMIN and STAGIAIRE only their own uploads.")
+    @Operation(summary = "Delete a document", description = "SUPER_ADMIN any document; ADMIN and STAGIAIRE only their own uploads, plus every file of the ADMIN own account.")
     @ApiResponse(responseCode = "204", description = "No Content")
     @ApiResponse(responseCode = "403", description = "Insufficient role",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

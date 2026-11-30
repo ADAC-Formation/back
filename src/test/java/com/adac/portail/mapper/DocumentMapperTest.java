@@ -46,4 +46,24 @@ class DocumentMapperTest {
     void doesNotExposeFileUrl() {
         assertThat(toJson().has("fileUrl")).isFalse();
     }
+
+    @Test
+    void formationDocumentHasNullUserId() {
+        assertThat(toJson().get("userId").isNull()).isTrue();
+    }
+
+    @Test
+    void accountDocumentExposesOwnerIdAsUserId() {
+        User formateur = User.builder().id(12L).email("f@adac.fr").nom("Martin").prenom("Jeanne")
+                .role(Role.ADMIN).passwordHash("secret").build();
+        Document document = Document.builder().id(2L).fileName("cv.pdf").fileSize(10L)
+                .mimeType("application/pdf").fileUrl("https://supabase/y").storagePath("users/12/cv.pdf")
+                .uploadedBy(formateur).owner(formateur).build();
+
+        JsonNode json = objectMapper.valueToTree(documentMapper.toResponse(document));
+
+        assertThat(json.get("userId").asLong()).isEqualTo(12L);
+        assertThat(json.get("formationId").isNull()).isTrue();
+        assertThat(json.get("inscriptionId").isNull()).isTrue();
+    }
 }

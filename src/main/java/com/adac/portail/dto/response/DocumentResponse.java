@@ -25,5 +25,7 @@ public class DocumentResponse {
     private UploaderResponse uploadedBy;
     private Long formationId;
     private Long inscriptionId;
+    // Compte formateur propriétaire (« Parcours et qualifications », NOTES-07) ; null pour un document de formation ou d'inscription.
+    private Long userId;
     private OffsetDateTime createdAt;
 }

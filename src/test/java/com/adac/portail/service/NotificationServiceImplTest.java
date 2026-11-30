@@ -138,6 +138,32 @@ class NotificationServiceImplTest {
         verify(emailDispatcher, never()).send(any(), any(), any());
     }
 
+    // Exception ponctuelle à M2 (V9 de decisions-cv-formateurs.md) : la notification d'un dépôt dans les qualifications
+    // d'un formateur reste dans la cloche, sans e-mail.
+    @Test
+    void notifySavesAQualificationNotificationWithoutAnyEmail() {
+        User recipient = User.builder().id(1L).role(Role.SUPER_ADMIN).isActive(true).build();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(recipient));
+
+        notificationService.notify(1L, NotificationType.QUALIFICATION_UPLOADED,
+                "Jeanne Martin a ajouté un fichier à son parcours et ses qualifications", EntityType.USER, 12L);
+
+        ArgumentCaptor<Notification> saved = ArgumentCaptor.forClass(Notification.class);
+        verify(notificationRepository).save(saved.capture());
+        assertThat(saved.getValue().getEntityType()).isEqualTo(EntityType.USER);
+        assertThat(saved.getValue().getEntityId()).isEqualTo(12L);
+        verify(emailDispatcher, never()).send(any(), any(), any());
+    }
+
+    @Test
+    void onlyTheQualificationTypeIsBellOnly() {
+        for (NotificationType type : NotificationType.values()) {
+            assertThat(type.sendsEmail())
+                    .as(type.name())
+                    .isEqualTo(type != NotificationType.QUALIFICATION_UPLOADED);
+        }
+    }
+
     // Un compte jamais activé (inactif, sans activation passée) reçoit ses e-mails (M5).
     @Test
     void notifyEmailsANeverActivatedAccount() {

@@ -17,6 +17,7 @@ import com.adac.portail.mapper.DocumentMapper;
 import com.adac.portail.repository.DocumentRepository;
 import com.adac.portail.repository.FormationRepository;
 import com.adac.portail.repository.InscriptionRepository;
+import com.adac.portail.repository.UserRepository;
 import com.adac.portail.security.AdacUserDetails;
 import com.adac.portail.utils.FileValidator;
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,12 @@ class DocumentServiceImplTest {
     @Mock
     private NotificationService notificationService;
 
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private ActivationService activationService;
+
     @InjectMocks
     private DocumentServiceImpl documentService;
 
@@ -90,7 +97,7 @@ class DocumentServiceImplTest {
     void uploadWithBothFormationIdAndInscriptionIdReturnsBadRequest() {
         AdacUserDetails caller = principal(user(1L, Role.SUPER_ADMIN));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, 2L, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, 2L, null, caller))
                 .isInstanceOf(BadRequestException.class);
 
         verifyNoInteractions(storageService, documentRepository);
@@ -100,7 +107,7 @@ class DocumentServiceImplTest {
     void uploadWithNeitherFormationIdNorInscriptionIdReturnsBadRequest() {
         AdacUserDetails caller = principal(user(1L, Role.SUPER_ADMIN));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, null, caller))
                 .isInstanceOf(BadRequestException.class);
 
         verifyNoInteractions(storageService, documentRepository);
@@ -111,7 +118,7 @@ class DocumentServiceImplTest {
         AdacUserDetails caller = principal(user(1L, Role.SUPER_ADMIN));
         when(formationRepository.findById(404L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 404L, null, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 404L, null, null, caller))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -122,7 +129,7 @@ class DocumentServiceImplTest {
         when(formationRepository.findById(1L)).thenReturn(Optional.of(formation));
         AdacUserDetails caller = principal(user(3L, Role.ADMIN));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, null, caller))
                 .isInstanceOf(UnauthorizedException.class);
 
         verifyNoInteractions(storageService);
@@ -139,7 +146,7 @@ class DocumentServiceImplTest {
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(9L).build());
         when(inscriptionRepository.findStagiairesByFormation(formation)).thenReturn(List.of());
 
-        DocumentResponse response = documentService.uploadDocument(pdfFile(), 1L, null, principal(formateur));
+        DocumentResponse response = documentService.uploadDocument(pdfFile(), 1L, null, null, principal(formateur));
 
         assertThat(response.getId()).isEqualTo(9L);
     }
@@ -150,7 +157,7 @@ class DocumentServiceImplTest {
         when(formationRepository.findById(1L)).thenReturn(Optional.of(formation));
         AdacUserDetails caller = principal(user(3L, Role.STAGIAIRE));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, null, caller))
                 .isInstanceOf(UnauthorizedException.class);
     }
 
@@ -160,7 +167,7 @@ class DocumentServiceImplTest {
         when(inscriptionRepository.findById(5L)).thenReturn(Optional.of(inscription));
         AdacUserDetails caller = principal(user(2L, Role.ADMIN));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, 5L, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, 5L, null, caller))
                 .isInstanceOf(UnauthorizedException.class);
     }
 
@@ -170,7 +177,7 @@ class DocumentServiceImplTest {
         when(inscriptionRepository.findById(5L)).thenReturn(Optional.of(inscription));
         AdacUserDetails caller = principal(user(8L, Role.STAGIAIRE));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, 5L, caller))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, 5L, null, caller))
                 .isInstanceOf(UnauthorizedException.class);
     }
 
@@ -186,7 +193,7 @@ class DocumentServiceImplTest {
         when(documentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(11L).build());
 
-        DocumentResponse response = documentService.uploadDocument(pdfFile(), null, 5L, principal(stagiaire));
+        DocumentResponse response = documentService.uploadDocument(pdfFile(), null, 5L, null, principal(stagiaire));
 
         assertThat(response.getId()).isEqualTo(11L);
     }
@@ -204,7 +211,7 @@ class DocumentServiceImplTest {
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(1L).build());
         when(inscriptionRepository.findStagiairesByFormation(formation)).thenReturn(List.of(stagiaire1, stagiaire2));
 
-        documentService.uploadDocument(pdfFile(), 1L, null, principal(superAdmin));
+        documentService.uploadDocument(pdfFile(), 1L, null, null, principal(superAdmin));
 
         verify(fileValidator).validate(any());
         verify(storageService).upload(any(), anyString(), eq("application/pdf"));
@@ -237,7 +244,7 @@ class DocumentServiceImplTest {
         when(documentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(2L).build());
 
-        documentService.uploadDocument(pdfFile(), null, 5L, principal(otherUploader));
+        documentService.uploadDocument(pdfFile(), null, 5L, null, principal(otherUploader));
 
         verify(notificationService).notify(eq(7L), eq(NotificationType.DOCUMENT_UPLOADED), anyString(),
                 eq(EntityType.FORMATION), eq(1L));
@@ -256,7 +263,7 @@ class DocumentServiceImplTest {
         when(documentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(2L).build());
 
-        documentService.uploadDocument(pdfFile(), null, 5L, principal(stagiaire));
+        documentService.uploadDocument(pdfFile(), null, 5L, null, principal(stagiaire));
 
         verifyNoInteractions(notificationService);
     }
@@ -269,7 +276,7 @@ class DocumentServiceImplTest {
         when(storageService.upload(any(), anyString(), anyString())).thenReturn("https://supabase/formations/1/x.pdf");
         when(documentRepository.save(any())).thenThrow(new RuntimeException("DB down"));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, principal(user(1L, Role.SUPER_ADMIN))))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, null, principal(user(1L, Role.SUPER_ADMIN))))
                 .isInstanceOf(RuntimeException.class);
 
         ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
@@ -291,7 +298,7 @@ class DocumentServiceImplTest {
         when(documentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(11L).build());
 
-        documentService.uploadDocument(accentedFile(), null, 5L, principal(stagiaire));
+        documentService.uploadDocument(accentedFile(), null, 5L, null, principal(stagiaire));
 
         ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
         verify(storageService).upload(any(), pathCaptor.capture(), anyString());
@@ -313,7 +320,7 @@ class DocumentServiceImplTest {
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(12L).build());
         when(inscriptionRepository.findStagiairesByFormation(formation)).thenReturn(List.of());
 
-        documentService.uploadDocument(accentedFile(), 1L, null, principal(user(1L, Role.SUPER_ADMIN)));
+        documentService.uploadDocument(accentedFile(), 1L, null, null, principal(user(1L, Role.SUPER_ADMIN)));
 
         ArgumentCaptor<String> pathCaptor = ArgumentCaptor.forClass(String.class);
         verify(storageService).upload(any(), pathCaptor.capture(), anyString());
@@ -343,7 +350,7 @@ class DocumentServiceImplTest {
         doThrow(new ResourceNotFoundException("Utilisateur introuvable"))
                 .when(notificationService).notify(any(), any(), any(), any(), any());
 
-        DocumentResponse response = documentService.uploadDocument(pdfFile(), 1L, null, principal(user(1L, Role.SUPER_ADMIN)));
+        DocumentResponse response = documentService.uploadDocument(pdfFile(), 1L, null, null, principal(user(1L, Role.SUPER_ADMIN)));
 
         assertThat(response.getId()).isEqualTo(1L);
         verify(storageService, never()).delete(anyString());
@@ -353,14 +360,14 @@ class DocumentServiceImplTest {
     void getDocumentsWithBothParamsReturnsBadRequest() {
         AdacUserDetails caller = principal(user(1L, Role.SUPER_ADMIN));
 
-        assertThatThrownBy(() -> documentService.getDocuments(1L, 2L, caller)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> documentService.getDocuments(1L, 2L, null, caller)).isInstanceOf(BadRequestException.class);
     }
 
     @Test
     void getDocumentsWithNeitherParamReturnsBadRequest() {
         AdacUserDetails caller = principal(user(1L, Role.SUPER_ADMIN));
 
-        assertThatThrownBy(() -> documentService.getDocuments(null, null, caller)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> documentService.getDocuments(null, null, null, caller)).isInstanceOf(BadRequestException.class);
     }
 
     @Test
@@ -370,7 +377,7 @@ class DocumentServiceImplTest {
         User stagiaire = user(7L, Role.STAGIAIRE);
         when(inscriptionRepository.existsByStagiaireAndFormation(stagiaire, formation)).thenReturn(false);
 
-        assertThatThrownBy(() -> documentService.getDocuments(1L, null, principal(stagiaire)))
+        assertThatThrownBy(() -> documentService.getDocuments(1L, null, null, principal(stagiaire)))
                 .isInstanceOf(UnauthorizedException.class);
     }
 
@@ -383,7 +390,7 @@ class DocumentServiceImplTest {
         when(documentRepository.findAllByFormation(formation)).thenReturn(List.of(new Document()));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(1L).build());
 
-        List<DocumentResponse> result = documentService.getDocuments(1L, null, principal(stagiaire));
+        List<DocumentResponse> result = documentService.getDocuments(1L, null, null, principal(stagiaire));
 
         assertThat(result).hasSize(1);
     }
@@ -394,7 +401,7 @@ class DocumentServiceImplTest {
         when(formationRepository.findById(1L)).thenReturn(Optional.of(formation));
         AdacUserDetails caller = principal(user(3L, Role.ADMIN));
 
-        assertThatThrownBy(() -> documentService.getDocuments(1L, null, caller)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> documentService.getDocuments(1L, null, null, caller)).isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
@@ -405,7 +412,7 @@ class DocumentServiceImplTest {
         when(documentRepository.findAllByInscription(inscription)).thenReturn(List.of(new Document()));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(1L).build());
 
-        List<DocumentResponse> result = documentService.getDocuments(null, 5L, principal(stagiaire));
+        List<DocumentResponse> result = documentService.getDocuments(null, 5L, null, principal(stagiaire));
 
         assertThat(result).hasSize(1);
     }
@@ -416,7 +423,7 @@ class DocumentServiceImplTest {
         when(inscriptionRepository.findById(5L)).thenReturn(Optional.of(inscription));
         AdacUserDetails caller = principal(user(8L, Role.STAGIAIRE));
 
-        assertThatThrownBy(() -> documentService.getDocuments(null, 5L, caller)).isInstanceOf(UnauthorizedException.class);
+        assertThatThrownBy(() -> documentService.getDocuments(null, 5L, null, caller)).isInstanceOf(UnauthorizedException.class);
     }
 
     @Test
@@ -428,7 +435,7 @@ class DocumentServiceImplTest {
         when(documentRepository.findAllByInscription(inscription)).thenReturn(List.of(new Document()));
         when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(1L).build());
 
-        List<DocumentResponse> result = documentService.getDocuments(null, 5L, principal(formateur));
+        List<DocumentResponse> result = documentService.getDocuments(null, 5L, null, principal(formateur));
 
         assertThat(result).hasSize(1);
     }
@@ -440,7 +447,7 @@ class DocumentServiceImplTest {
         when(inscriptionRepository.findById(5L)).thenReturn(Optional.of(inscription));
         AdacUserDetails caller = principal(user(3L, Role.ADMIN));
 
-        assertThatThrownBy(() -> documentService.getDocuments(null, 5L, caller)).isInstanceOf(ResourceNotFoundException.class);
+        assertThatThrownBy(() -> documentService.getDocuments(null, 5L, null, caller)).isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test
@@ -587,7 +594,7 @@ class DocumentServiceImplTest {
         User superAdmin = user(1L, Role.SUPER_ADMIN);
         when(formationRepository.findById(1L)).thenReturn(Optional.of(archivedFormation(superAdmin)));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, principal(superAdmin)))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, null, principal(superAdmin)))
                 .isInstanceOf(ConflictException.class);
 
         verifyNoInteractions(storageService);
@@ -602,7 +609,7 @@ class DocumentServiceImplTest {
         when(inscriptionRepository.findById(5L)).thenReturn(Optional.of(inscription));
         when(formationRepository.findById(1L)).thenReturn(Optional.of(archived));
 
-        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, 5L, principal(stagiaire)))
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, 5L, null, principal(stagiaire)))
                 .isInstanceOf(ConflictException.class);
 
         verifyNoInteractions(storageService);
@@ -635,5 +642,237 @@ class DocumentServiceImplTest {
                 .isInstanceOf(ConflictException.class);
 
         verify(documentRepository, never()).delete(any());
+    }
+
+    // ── NOTES-07 : « Parcours et qualifications » d'un formateur (cible userId, design D-2 à D-4) ──
+
+    private static User formateur(long id) {
+        return User.builder().id(id).nom("Martin").prenom("Jeanne").role(Role.ADMIN).isActive(true).build();
+    }
+
+    private void stubSuccessfulAccountUpload() {
+        stubCanonicalMimeType();
+        when(storageService.upload(any(), anyString(), anyString())).thenReturn("https://supabase/users/12/x.pdf");
+        when(documentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(documentMapper.toResponse(any())).thenReturn(DocumentResponse.builder().id(9L).userId(12L).build());
+    }
+
+    @Test
+    void uploadWithUserIdAndFormationIdReturnsBadRequest() {
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), 1L, null, 12L, principal(user(1L, Role.SUPER_ADMIN))))
+                .isInstanceOf(BadRequestException.class);
+
+        verifyNoInteractions(storageService, documentRepository);
+    }
+
+    @Test
+    void uploadOnOwnAccountByFormateurStoresItAndNotifiesActiveChargees() {
+        User jeanne = formateur(12L);
+        User activeChargee = user(1L, Role.SUPER_ADMIN);
+        User suspendedChargee = User.builder().id(3L).role(Role.SUPER_ADMIN).isActive(false).build();
+        when(userRepository.findById(12L)).thenReturn(Optional.of(jeanne));
+        when(userRepository.findAllByRole(Role.SUPER_ADMIN)).thenReturn(List.of(activeChargee, suspendedChargee));
+        stubSuccessfulAccountUpload();
+
+        DocumentResponse response = documentService.uploadDocument(pdfFile(), null, null, 12L, principal(jeanne));
+
+        assertThat(response.getUserId()).isEqualTo(12L);
+        ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
+        verify(storageService).upload(any(), path.capture(), anyString());
+        assertThat(path.getValue()).startsWith("users/12/").endsWith("-programme.pdf");
+        ArgumentCaptor<Document> saved = ArgumentCaptor.forClass(Document.class);
+        verify(documentRepository).save(saved.capture());
+        assertThat(saved.getValue().getOwner()).isSameAs(jeanne);
+        assertThat(saved.getValue().getFormation()).isNull();
+        assertThat(saved.getValue().getInscription()).isNull();
+        verify(notificationService).notify(1L, NotificationType.QUALIFICATION_UPLOADED,
+                "Jeanne Martin a ajouté un fichier à son parcours et ses qualifications", EntityType.USER, 12L);
+        verify(notificationService, never()).notify(eq(3L), any(), any(), any(), any());
+    }
+
+    @Test
+    void uploadOnFormateurAccountByChargeeDoesNotNotify() {
+        when(userRepository.findById(12L)).thenReturn(Optional.of(formateur(12L)));
+        stubSuccessfulAccountUpload();
+
+        documentService.uploadDocument(pdfFile(), null, null, 12L, principal(user(1L, Role.SUPER_ADMIN)));
+
+        verify(storageService).upload(any(), anyString(), anyString());
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void uploadOnAnotherFormateursAccountByFormateurReturnsForbidden() {
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, 13L, principal(formateur(12L))))
+                .isInstanceOf(UnauthorizedException.class);
+
+        verifyNoInteractions(storageService, documentRepository);
+    }
+
+    @Test
+    void uploadOnAccountByStagiaireReturnsForbidden() {
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, 12L, principal(user(5L, Role.STAGIAIRE))))
+                .isInstanceOf(UnauthorizedException.class);
+
+        verifyNoInteractions(storageService, documentRepository);
+    }
+
+    @Test
+    void uploadOnUnknownAccountReturnsNotFound() {
+        when(userRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, 99L, principal(user(1L, Role.SUPER_ADMIN))))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verifyNoInteractions(storageService);
+    }
+
+    @Test
+    void uploadOnStagiaireAccountReturnsBadRequest() {
+        when(userRepository.findById(5L)).thenReturn(Optional.of(user(5L, Role.STAGIAIRE)));
+
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, 5L, principal(user(1L, Role.SUPER_ADMIN))))
+                .isInstanceOf(BadRequestException.class);
+
+        verifyNoInteractions(storageService);
+    }
+
+    @Test
+    void uploadOnSuspendedFormateurReturnsConflict() {
+        User suspended = User.builder().id(12L).role(Role.ADMIN).isActive(false).build();
+        when(userRepository.findById(12L)).thenReturn(Optional.of(suspended));
+        when(activationService.hasEverActivated(suspended)).thenReturn(true);
+
+        assertThatThrownBy(() -> documentService.uploadDocument(pdfFile(), null, null, 12L, principal(user(1L, Role.SUPER_ADMIN))))
+                .isInstanceOf(ConflictException.class);
+
+        verifyNoInteractions(storageService, documentRepository);
+    }
+
+    @Test
+    void uploadOnNeverActivatedFormateurSucceeds() {
+        User pending = User.builder().id(12L).role(Role.ADMIN).isActive(false).build();
+        when(userRepository.findById(12L)).thenReturn(Optional.of(pending));
+        when(activationService.hasEverActivated(pending)).thenReturn(false);
+        stubSuccessfulAccountUpload();
+
+        documentService.uploadDocument(pdfFile(), null, null, 12L, principal(user(1L, Role.SUPER_ADMIN)));
+
+        verify(documentRepository).save(any());
+    }
+
+    @Test
+    void getDocumentsWithUserIdAndInscriptionIdReturnsBadRequest() {
+        assertThatThrownBy(() -> documentService.getDocuments(null, 4L, 12L, principal(user(1L, Role.SUPER_ADMIN))))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void getDocumentsByUserIdForChargeeReturnsList() {
+        User jeanne = formateur(12L);
+        Document cv = Document.builder().id(9L).owner(jeanne).build();
+        when(userRepository.findById(12L)).thenReturn(Optional.of(jeanne));
+        when(documentRepository.findAllByOwner(jeanne)).thenReturn(List.of(cv));
+        when(documentMapper.toResponse(cv)).thenReturn(DocumentResponse.builder().id(9L).build());
+
+        assertThat(documentService.getDocuments(null, null, 12L, principal(user(1L, Role.SUPER_ADMIN)))).hasSize(1);
+    }
+
+    @Test
+    void getDocumentsByUserIdForThatFormateurReturnsList() {
+        User jeanne = formateur(12L);
+        when(userRepository.findById(12L)).thenReturn(Optional.of(jeanne));
+        when(documentRepository.findAllByOwner(jeanne)).thenReturn(List.of());
+
+        assertThat(documentService.getDocuments(null, null, 12L, principal(jeanne))).isEmpty();
+    }
+
+    @Test
+    void getDocumentsByUserIdForAnotherFormateurReturnsForbidden() {
+        assertThatThrownBy(() -> documentService.getDocuments(null, null, 13L, principal(formateur(12L))))
+                .isInstanceOf(UnauthorizedException.class);
+
+        verify(documentRepository, never()).findAllByOwner(any());
+    }
+
+    @Test
+    void getDocumentsByUserIdForStagiaireReturnsForbidden() {
+        assertThatThrownBy(() -> documentService.getDocuments(null, null, 12L, principal(user(5L, Role.STAGIAIRE))))
+                .isInstanceOf(UnauthorizedException.class);
+    }
+
+    @Test
+    void getDocumentsByUserIdOfStagiaireAccountReturnsBadRequest() {
+        when(userRepository.findById(5L)).thenReturn(Optional.of(user(5L, Role.STAGIAIRE)));
+
+        assertThatThrownBy(() -> documentService.getDocuments(null, null, 5L, principal(user(1L, Role.SUPER_ADMIN))))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void downloadAccountDocumentByThatFormateurReturnsBytes() {
+        User jeanne = formateur(12L);
+        Document cv = Document.builder().id(9L).owner(jeanne).fileName("cv.pdf").mimeType("application/pdf")
+                .storagePath("users/12/cv.pdf").build();
+        when(documentRepository.findById(9L)).thenReturn(Optional.of(cv));
+        when(storageService.download("users/12/cv.pdf")).thenReturn("pdf".getBytes());
+
+        assertThat(documentService.downloadDocument(9L, principal(jeanne)).fileName()).isEqualTo("cv.pdf");
+    }
+
+    @Test
+    void downloadAccountDocumentByAnotherFormateurReturnsForbidden() {
+        Document cv = Document.builder().id(9L).owner(formateur(12L)).storagePath("users/12/cv.pdf").build();
+        when(documentRepository.findById(9L)).thenReturn(Optional.of(cv));
+
+        assertThatThrownBy(() -> documentService.downloadDocument(9L, principal(formateur(13L))))
+                .isInstanceOf(UnauthorizedException.class);
+
+        verifyNoInteractions(storageService);
+    }
+
+    @Test
+    void downloadAccountDocumentByStagiaireReturnsForbidden() {
+        Document cv = Document.builder().id(9L).owner(formateur(12L)).storagePath("users/12/cv.pdf").build();
+        when(documentRepository.findById(9L)).thenReturn(Optional.of(cv));
+
+        assertThatThrownBy(() -> documentService.downloadDocument(9L, principal(user(5L, Role.STAGIAIRE))))
+                .isInstanceOf(UnauthorizedException.class);
+    }
+
+    @Test
+    void formateurDeletesAFileOfHisAccountUploadedByTheChargee() {
+        User jeanne = formateur(12L);
+        Document cv = Document.builder().id(9L).owner(jeanne).uploadedBy(user(1L, Role.SUPER_ADMIN))
+                .storagePath("users/12/cv.pdf").build();
+        when(documentRepository.findById(9L)).thenReturn(Optional.of(cv));
+
+        documentService.deleteDocument(9L, principal(jeanne));
+
+        verify(documentRepository).delete(cv);
+        verify(storageService).delete("users/12/cv.pdf");
+    }
+
+    @Test
+    void anotherFormateurCannotDeleteAnAccountFile() {
+        User jeanne = formateur(12L);
+        Document cv = Document.builder().id(9L).owner(jeanne).uploadedBy(jeanne).storagePath("users/12/cv.pdf").build();
+        when(documentRepository.findById(9L)).thenReturn(Optional.of(cv));
+
+        assertThatThrownBy(() -> documentService.deleteDocument(9L, principal(formateur(13L))))
+                .isInstanceOf(UnauthorizedException.class);
+
+        verify(documentRepository, never()).delete(any());
+    }
+
+    @Test
+    void chargeeDeletesAFileOfASuspendedFormateur() {
+        User suspended = User.builder().id(12L).role(Role.ADMIN).isActive(false).build();
+        Document cv = Document.builder().id(9L).owner(suspended).uploadedBy(suspended).storagePath("users/12/cv.pdf").build();
+        when(documentRepository.findById(9L)).thenReturn(Optional.of(cv));
+
+        documentService.deleteDocument(9L, principal(user(1L, Role.SUPER_ADMIN)));
+
+        verify(documentRepository).delete(cv);
     }
 }
