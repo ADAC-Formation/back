@@ -11,7 +11,7 @@
 | | Valeur |
 |---|---|
 | Backend base URL | `http://localhost:8080/api` |
-| Frontend base URL | `http://localhost:5173` |
+| Frontend base URL | `http://localhost:5173` (`app.frontend-url`, variable `APP_FRONTEND_URL` ; en prod, défaut `https://portail.adac.asso.fr`) : base des liens des e-mails |
 | Auth | Cookie HttpOnly `jwt` — **pas de header Authorization** |
 | Content-Type | `application/json` (sauf upload : `multipart/form-data`) |
 | Axios config | `withCredentials: true` sur toutes les requêtes |
@@ -597,6 +597,8 @@ suspendu (inactif après avoir été activé) ne le peut pas.
 // 409 — déjà inscrit
 ```
 
+Chaque inscription crée une notification `FORMATION_ENROLLED` pour le stagiaire (voir §8), même s'il n'a jamais activé son compte. Idem pour chaque formation de `POST /api/users/stagiaires`. Rien à la désinscription.
+
 ### DELETE /api/formations/{id}/inscriptions/{stagiaireId}
 Désinscrire un stagiaire (SUPER_ADMIN uniquement). Idempotent : désinscrire un stagiaire qui ne
 l'était pas renvoie quand même 204. **Les documents de l'inscription sont supprimés avec elle**
@@ -768,6 +770,10 @@ Marquer un message comme lu — un seul message, pas tout le fil de conversation
 > — il n'existe pas d'endpoint pour récupérer un message unique, donc la navigation "cliquer la
 > notification" doit rouvrir le fil, pas un message isolé (TICKET-029).
 
+**Types** : `NEW_MESSAGE` (tout message reçu, groupé compris), `DOCUMENT_UPLOADED` (document déposé sur une formation ou pour un stagiaire), `FORMATION_ENROLLED` (inscription à une formation : « Vous êtes inscrit(e) à la formation « Intitulé » du jj/mm/aaaa », `entityType = 'FORMATION'`). `FORMATION_UPDATED` existe mais rien ne le crée.
+
+**E-mail** : chaque notification part aussi par e-mail à son destinataire, quel que soit son rôle et `emailNotificationsEnabled`, **sauf** à un compte suspendu (inactif après une activation ; un compte jamais activé les reçoit) et s'il a déjà une notification non lue (et non retirée de la cloche) du même `type`, `entityType` et `entityId` : un seul e-mail tant qu'il n'a pas lu. L'e-mail reprend `content` et un bouton « Ouvrir le portail » vers la page concernée (`/messages/{entityId}`, `/formations/{entityId}`, sinon `/notifications`), jamais le corps d'un message. Il part après le commit, hors du fil de la requête : un échec d'envoi est journalisé et ne fait jamais échouer l'action.
+
 ### GET /api/notifications
 Toutes les notifications (page plein écran — conservées, non supprimables).
 ```json
@@ -931,7 +937,7 @@ pièce jointe (`capture.png|jpg|webp`).
 | Champ Java | Type Java | Type JS | Notes |
 |---|---|---|---|
 | id | Long | number | |
-| type | NotificationType (enum) | string | ex: `'NEW_MESSAGE'`, `'DOCUMENT_UPLOADED'` |
+| type | NotificationType (enum) | string | `'NEW_MESSAGE'`, `'DOCUMENT_UPLOADED'`, `'FORMATION_ENROLLED'` (`'FORMATION_UPDATED'` jamais créé) ; une valeur inconnue doit rester affichable |
 | content | String | string | texte lisible ex: "Nouveau message de Marie" |
 | entityType | EntityType (enum) | string | `'FORMATION' \| 'MESSAGE'` |
 | entityId | Long | number | pour la navigation |

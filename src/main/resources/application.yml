@@ -65,6 +65,8 @@ app:
   # to send (see TICKET-015 review).
   mail:
     from: ${MAIL_FROM:no-reply@adac.fr}
+  # Adresse du front, pour les liens des e-mails (notifications, activation). Prod : application-prod.yml.
+  frontend-url: ${APP_FRONTEND_URL:http://localhost:5173}
   # Destinataire des retours envoyés par le bouton « Envoyer un retour » (POST /api/feedback).
   # Vide par défaut : le démarrage n'échoue pas, mais chaque envoi répond 503 tant qu'il n'est pas
   # renseigné. À changer à la passation pour l'adresse de la personne qui reprend le projet.

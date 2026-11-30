@@ -38,6 +38,7 @@ public class InscriptionServiceImpl implements InscriptionService {
     private final ActivationService activationService;
     private final DocumentRepository documentRepository;
     private final StorageService storageService;
+    private final EnrolmentNotifier enrolmentNotifier;
 
     @Override
     @Transactional(readOnly = true)
@@ -69,6 +70,7 @@ public class InscriptionServiceImpl implements InscriptionService {
                 .formation(formation)
                 .build();
         Inscription saved = inscriptionRepository.save(inscription);
+        enrolmentNotifier.notifyEnrolled(stagiaire, formation);
 
         int inscriptionsCount = (int) inscriptionRepository.countByFormation(formation);
         return inscriptionMapper.toResponse(saved, inscriptionsCount);

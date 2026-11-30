@@ -66,6 +66,9 @@ class InscriptionServiceImplTest {
     @Mock
     private StorageService storageService;
 
+    @Mock
+    private EnrolmentNotifier enrolmentNotifier;
+
     @InjectMocks
     private InscriptionServiceImpl inscriptionService;
 
@@ -145,6 +148,8 @@ class InscriptionServiceImplTest {
         verify(inscriptionRepository).save(captor.capture());
         assertThat(captor.getValue().getStagiaire()).isEqualTo(stagiaire);
         assertThat(captor.getValue().getFormation()).isEqualTo(formation);
+        // M5 (decisions-emails.md) : le stagiaire est prévenu (cloche et e-mail).
+        verify(enrolmentNotifier).notifyEnrolled(stagiaire, formation);
     }
 
     @Test
