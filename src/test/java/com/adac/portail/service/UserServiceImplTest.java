@@ -80,6 +80,9 @@ class UserServiceImplTest {
     @Mock
     private AccountImportParser accountImportParser;
 
+    @Mock
+    private EnrolmentNotifier enrolmentNotifier;
+
     @InjectMocks
     private UserServiceImpl userService;
 
@@ -169,6 +172,9 @@ class UserServiceImplTest {
         assertThat(inscriptionCaptor.getAllValues())
                 .allSatisfy(i -> assertThat(i.getStagiaire()).isEqualTo(userCaptor.getValue()));
         verify(activationService).sendActivationCode(userCaptor.getValue());
+        // M5 (decisions-emails.md) : chaque inscription prévient le stagiaire, même jamais activé.
+        verify(enrolmentNotifier).notifyEnrolled(userCaptor.getValue(), formation1);
+        verify(enrolmentNotifier).notifyEnrolled(userCaptor.getValue(), formation2);
     }
 
     @Test
@@ -199,6 +205,7 @@ class UserServiceImplTest {
 
         verify(inscriptionRepository, never()).save(any());
         verify(activationService, never()).sendActivationCode(any());
+        verify(enrolmentNotifier, never()).notifyEnrolled(any(), any());
     }
 
     @Test

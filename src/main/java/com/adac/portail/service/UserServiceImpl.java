@@ -58,6 +58,7 @@ public class UserServiceImpl implements UserService {
     private final ActivationService activationService;
     private final LoginAttemptService loginAttemptService;
     private final AccountImportParser accountImportParser;
+    private final EnrolmentNotifier enrolmentNotifier;
 
     @Override
     @Transactional
@@ -313,6 +314,7 @@ public class UserServiceImpl implements UserService {
                     .stagiaire(stagiaire)
                     .formation(formation)
                     .build());
+            enrolmentNotifier.notifyEnrolled(stagiaire, formation);
         }
     }
 

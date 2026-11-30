@@ -66,6 +66,9 @@ class InscriptionDeletionIntegrationTest {
     @MockitoBean
     private StorageService storageService;
 
+    @MockitoBean
+    private EnrolmentNotifier enrolmentNotifier;
+
     private User saveUser(String email, Role role) {
         return userRepository.save(User.builder()
                 .email(email)
