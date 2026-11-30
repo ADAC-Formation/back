@@ -18,4 +18,5 @@ public class ConversationResponse {
     private UserResponse participant;
     private MessageResponse lastMessage;
     private int unreadCount;
+    private boolean archived;
 }

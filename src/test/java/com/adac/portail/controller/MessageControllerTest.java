@@ -290,4 +290,57 @@ class MessageControllerTest {
         mockMvc.perform(patch("/api/messages/conversations/404/read"))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    @WithMockAdacUser(role = Role.STAGIAIRE)
+    void archiveConversationReturnsNoContentWithTheRealPrincipal() throws Exception {
+        AdacUserDetails principal = currentPrincipal();
+
+        mockMvc.perform(patch("/api/messages/conversations/7/archive"))
+                .andExpect(status().isNoContent());
+
+        verify(messageService).archiveConversation(eq(principal), eq(7L));
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.ADMIN)
+    void archiveConversationWithUnknownUserReturnsNotFound() throws Exception {
+        doThrow(new ResourceNotFoundException("Utilisateur introuvable"))
+                .when(messageService).archiveConversation(any(), eq(404L));
+
+        mockMvc.perform(patch("/api/messages/conversations/404/archive"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.SUPER_ADMIN)
+    void unarchiveConversationReturnsNoContentWithTheRealPrincipal() throws Exception {
+        AdacUserDetails principal = currentPrincipal();
+
+        mockMvc.perform(patch("/api/messages/conversations/7/unarchive"))
+                .andExpect(status().isNoContent());
+
+        verify(messageService).unarchiveConversation(eq(principal), eq(7L));
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.STAGIAIRE)
+    void unarchiveConversationWithUnknownUserReturnsNotFound() throws Exception {
+        doThrow(new ResourceNotFoundException("Utilisateur introuvable"))
+                .when(messageService).unarchiveConversation(any(), eq(404L));
+
+        mockMvc.perform(patch("/api/messages/conversations/404/unarchive"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.STAGIAIRE)
+    void getConversationsSerializesTheArchivedFlag() throws Exception {
+        when(messageService.getConversations(any())).thenReturn(
+                List.of(ConversationResponse.builder().conversationId(2L).archived(true).build()));
+
+        mockMvc.perform(get("/api/messages"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].archived").value(true));
+    }
 }
