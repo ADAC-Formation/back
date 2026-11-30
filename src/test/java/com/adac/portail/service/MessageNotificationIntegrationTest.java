@@ -9,11 +9,14 @@ import com.adac.portail.entity.enums.Role;
 import com.adac.portail.repository.NotificationRepository;
 import com.adac.portail.repository.UserRepository;
 import com.adac.portail.security.AdacUserDetails;
+import jakarta.mail.Address;
+import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,6 +24,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,7 +61,7 @@ class MessageNotificationIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
+        when(mailSender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage((Session) null));
         deleteTestData();
         sender = saveUser("msg-notif-sender@adac.fr", Role.SUPER_ADMIN);
         firstRecipient = saveUser("msg-notif-first@adac.fr", Role.STAGIAIRE);
@@ -121,6 +125,58 @@ class MessageNotificationIntegrationTest {
         assertThat(notificationsOf(secondRecipient))
                 .extracting(Notification::getType)
                 .containsExactly(NotificationType.NEW_MESSAGE);
+    }
+
+    private void sendIndividualMessage(User recipient, String content) {
+        SendMessageRequest request = new SendMessageRequest();
+        request.setContent(content);
+        request.setRecipientIds(List.of(recipient.getId()));
+        messageService.sendMessage(new AdacUserDetails(sender), request);
+    }
+
+    // Les e-mails partent sur un autre fil : ceux d'un test précédent peuvent arriver après la remise à zéro du
+    // mock. On ne compte donc que ceux adressés au destinataire propre à ce test.
+    private long mailsSentTo(String address) {
+        return Mockito.mockingDetails(mailSender).getInvocations().stream()
+                .filter(invocation -> invocation.getMethod().getName().equals("send"))
+                .map(invocation -> invocation.getArguments()[0])
+                .filter(argument -> argument instanceof MimeMessage message && isAddressedTo(message, address))
+                .count();
+    }
+
+    private static boolean isAddressedTo(MimeMessage message, String address) {
+        try {
+            Address[] recipients = message.getAllRecipients();
+            return recipients != null && Arrays.stream(recipients).anyMatch(a -> a.toString().equals(address));
+        } catch (MessagingException e) {
+            return false;
+        }
+    }
+
+    private void awaitMailsTo(String address, long expected) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 5000;
+        while (mailsSentTo(address) < expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+        }
+    }
+
+    // M2 et M4 (decisions-emails.md), sur une vraie transaction : l'e-mail part après le commit, hors du fil de la
+    // requête, et une seule fois tant que la notification précédente n'est pas lue.
+    @Test
+    void aMessageEmailsTheRecipientOnceUntilTheNotificationIsRead() throws InterruptedException {
+        String address = "msg-notif-mail@adac.fr";
+        User recipient = saveUser(address, Role.STAGIAIRE);
+
+        sendIndividualMessage(recipient, "Bonjour");
+        sendIndividualMessage(recipient, "Vous êtes là ?");
+        awaitMailsTo(address, 1);
+        Thread.sleep(500);
+        assertThat(mailsSentTo(address)).isEqualTo(1);
+
+        jdbcTemplate.update("update notifications set is_read = true where recipient_id = ?", recipient.getId());
+        sendIndividualMessage(recipient, "Je vous relance");
+        awaitMailsTo(address, 2);
+        assertThat(mailsSentTo(address)).isEqualTo(2);
     }
 
     @Test

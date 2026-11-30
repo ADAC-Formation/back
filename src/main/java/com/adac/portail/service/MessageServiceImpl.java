@@ -19,6 +19,7 @@ import com.adac.portail.exception.UnauthorizedException;
 import com.adac.portail.mapper.MessageMapper;
 import com.adac.portail.mapper.UserMapper;
 import com.adac.portail.repository.FormationRepository;
+import com.adac.portail.repository.ConversationArchiveRepository;
 import com.adac.portail.repository.InscriptionRepository;
 import com.adac.portail.repository.MessageRecipientRepository;
 import com.adac.portail.repository.MessageRepository;
@@ -61,6 +62,7 @@ public class MessageServiceImpl implements MessageService {
     private static final String SUPER_ADMIN_ONLY = "Ce filtre est réservé au Super Admin";
     private static final String GROUP_SEND_RESTRICTED = "L'envoi groupé est réservé au Super Admin et aux formateurs";
     private static final String NO_RECIPIENTS_RESOLVED = "Aucun destinataire trouvé pour ce filtre";
+    private static final String USER_NOT_FOUND = "Utilisateur introuvable";
 
     private final MessageRepository messageRepository;
     private final MessageRecipientRepository messageRecipientRepository;
@@ -73,6 +75,7 @@ public class MessageServiceImpl implements MessageService {
     private final FormationRepository formationRepository;
     private final PlatformTransactionManager transactionManager;
     private final ActivationService activationService;
+    private final ConversationArchiveRepository conversationArchiveRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -106,6 +109,7 @@ public class MessageServiceImpl implements MessageService {
                 .collect(Collectors.toMap(User::getId, Function.identity()));
         Map<Long, List<ConversationFormationResponse>> formationsByPartnerId =
                 visibleFormationsByPartner(currentUser, partnerById.values());
+        Set<Long> archivedPartnerIds = conversationArchiveRepository.findArchivedPartnerIds(currentUser.getId());
 
         return lastMessageIdByPartnerId.entrySet().stream()
                 .map(entry -> {
@@ -117,6 +121,7 @@ public class MessageServiceImpl implements MessageService {
                             .lastMessage(toMessageResponse(lastMessage, recipientRowByMessageId.get(lastMessage.getId())))
                             .unreadCount(unreadCountBySenderId.getOrDefault(partnerId, 0L).intValue())
                             .formations(formationsByPartnerId.getOrDefault(partnerId, List.of()))
+                            .archived(archivedPartnerIds.contains(partnerId))
                             .build();
                 })
                 .sorted(Comparator.comparing((ConversationResponse c) -> c.getLastMessage().getCreatedAt()).reversed())
@@ -344,12 +349,32 @@ public class MessageServiceImpl implements MessageService {
     @Override
     @Transactional
     public void markConversationAsRead(AdacUserDetails principal, Long conversationId) {
-        if (!userRepository.existsById(conversationId)) {
-            throw new ResourceNotFoundException("Utilisateur introuvable");
-        }
+        assertUserExists(conversationId);
         OffsetDateTime now = OffsetDateTime.now();
         messageRecipientRepository.findUnreadFromSender(principal.getUser(), conversationId)
                 .forEach(row -> row.setReadAt(now));
+    }
+
+    // Archivage propre à l'appelant (NOTES-20 du front) : l'interlocuteur n'en sait rien, et un nouveau message
+    // ne désarchive pas la conversation. Idempotent dans les deux sens.
+    @Override
+    @Transactional
+    public void archiveConversation(AdacUserDetails principal, Long conversationId) {
+        assertUserExists(conversationId);
+        conversationArchiveRepository.archive(principal.getUser().getId(), conversationId);
+    }
+
+    @Override
+    @Transactional
+    public void unarchiveConversation(AdacUserDetails principal, Long conversationId) {
+        assertUserExists(conversationId);
+        conversationArchiveRepository.unarchive(principal.getUser().getId(), conversationId);
+    }
+
+    private void assertUserExists(Long userId) {
+        if (!userRepository.existsById(userId)) {
+            throw new ResourceNotFoundException(USER_NOT_FOUND);
+        }
     }
 
     @Override

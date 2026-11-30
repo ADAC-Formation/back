@@ -24,4 +24,5 @@ public class ConversationResponse {
     // Formations de l'interlocuteur visibles par l'appelant, triées par intitulé (NOTES-06 du front).
     @Builder.Default
     private List<ConversationFormationResponse> formations = List.of();
+    private boolean archived;
 }

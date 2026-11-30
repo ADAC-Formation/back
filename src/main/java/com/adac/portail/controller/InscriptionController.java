@@ -49,7 +49,7 @@ public class InscriptionController {
         return ResponseEntity.ok(inscriptionService.getInscriptions(formationId, principal));
     }
 
-    @Operation(summary = "Enroll a stagiaire", description = "SUPER_ADMIN only.")
+    @Operation(summary = "Enroll a stagiaire", description = "SUPER_ADMIN only. Notifies the stagiaire (FORMATION_ENROLLED, bell and email), even a never-activated account.")
     @ApiResponse(responseCode = "201", description = "Created",
             content = @Content(schema = @Schema(implementation = InscriptionResponse.class)))
     @ApiResponse(responseCode = "400", description = "Formation archived",
