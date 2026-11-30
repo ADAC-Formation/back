@@ -11,7 +11,7 @@ public interface EmailService {
 
     void sendPasswordResetEmail(User user, String code);
 
-    void sendNotificationEmail(User user, String content);
+    void sendNotificationEmail(User user, String content, String path);
 
     /**
      * Envoie un retour au destinataire configuré ({@code app.feedback.recipient}), avec l'auteur

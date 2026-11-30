@@ -14,6 +14,9 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 @Service
 @RequiredArgsConstructor
 public class EmailServiceImpl implements EmailService {
@@ -31,9 +34,12 @@ public class EmailServiceImpl implements EmailService {
     @Value("${app.feedback.recipient:}")
     private String feedbackRecipient;
 
+    @Value("${app.frontend-url}")
+    private String frontendUrl;
+
     @Override
     public void sendActivationEmail(User user, String code) {
-        send(user.getEmail(), ACTIVATION_SUBJECT, templateBuilder.buildActivationEmail(user.getPrenom(), code));
+        send(user.getEmail(), ACTIVATION_SUBJECT, templateBuilder.buildActivationEmail(user.getPrenom(), code, activationUrl(user)));
     }
 
     @Override
@@ -44,8 +50,8 @@ public class EmailServiceImpl implements EmailService {
     // Envoyée quel que soit emailNotificationsEnabled (NOTES-04) : le suivi Qualiopi exige que tous les comptes
     // reçoivent les notifications ; le champ reste stocké pour ne pas casser PATCH /api/users/me.
     @Override
-    public void sendNotificationEmail(User user, String content) {
-        send(user.getEmail(), NOTIFICATION_SUBJECT, templateBuilder.buildNotificationEmail(content));
+    public void sendNotificationEmail(User user, String content, String path) {
+        send(user.getEmail(), NOTIFICATION_SUBJECT, templateBuilder.buildNotificationEmail(content, frontendUrl + path));
     }
 
     @Override
@@ -71,6 +77,11 @@ public class EmailServiceImpl implements EmailService {
             throw new MailPreparationException("Échec de préparation de l'email de retour", e);
         }
         mailSender.send(message);
+    }
+
+    // Page d'activation préremplie (Q2) ; l'adresse est encodée pour qu'un « + » ou un « @ » ne casse pas le lien.
+    private String activationUrl(User user) {
+        return frontendUrl + "/activation?email=" + URLEncoder.encode(user.getEmail(), StandardCharsets.UTF_8);
     }
 
     // Un retour à la ligne dans le sujet permettrait d'injecter des en-têtes (Bcc…).
