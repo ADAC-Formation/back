@@ -76,6 +76,7 @@ Fichiers uploadés sur Supabase Storage — métadonnées stockées en base.
 - FK `formation_id` nullable : document visible par tous les inscrits à la formation
 - FK `inscription_id` nullable : document ciblé pour un stagiaire spécifique
 - FK `owner_user_id` nullable (V9) : fichier du compte d'un formateur, section « Parcours et qualifications » (CV, diplômes, indicateur Qualiopi 21)
+- Colonne `category` nullable (V10) : `QUALIFICATION` (« Parcours et qualifications ») ou `LIBRARY` (« Supports à envoyer », copiés dans une formation par `POST /api/documents/{id}/copies`) ; renseignée si et seulement si `owner_user_id` l'est (CHECK `chk_documents_category_for_account`)
 - **Contrainte CHECK : exactement un des deux FK est non-null**
 - `uploaded_by` : l'auteur de l'upload (admin, formateur, ou stagiaire pour ses propres docs)
 - `storage_path` (V5, TICKET-026) : chemin objet Supabase Storage brut (ex: `formations/1/<uuid>-programme.pdf`),
