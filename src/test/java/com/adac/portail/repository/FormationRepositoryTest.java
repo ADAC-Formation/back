@@ -123,4 +123,27 @@ class FormationRepositoryTest {
         assertThatThrownBy(() -> formationRepository.saveAndFlush(formation))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    // NOTES-06 du front : formations de plusieurs formateurs en une requête.
+    @Test
+    void findAllByFormateurIdInReturnsOnlyTheGivenFormateursFormations() {
+        User creator = userRepository.save(User.builder().email("formation-repo-conv-admin@adac.fr")
+                .passwordHash("hashed").nom("Admin").prenom("Super").role(Role.SUPER_ADMIN).build());
+        User wanted = userRepository.save(User.builder().email("formation-repo-conv-1@adac.fr")
+                .passwordHash("hashed").nom("Doe").prenom("Jane").role(Role.ADMIN).build());
+        User ignored = userRepository.save(User.builder().email("formation-repo-conv-2@adac.fr")
+                .passwordHash("hashed").nom("Doe").prenom("John").role(Role.ADMIN).build());
+        Category category = categoryRepository.findAll().get(0);
+        for (User formateur : List.of(wanted, wanted, ignored)) {
+            formationRepository.save(Formation.builder().intitule("Formation de " + formateur.getEmail())
+                    .dateDebut(LocalDate.of(2026, 3, 10)).dateFin(LocalDate.of(2026, 3, 12))
+                    .modalite(Modalite.PRESENTIEL).status(FormationStatus.ACTIVE)
+                    .category(category).formateur(formateur).createdBy(creator).build());
+        }
+
+        List<Formation> found = formationRepository.findAllByFormateur_IdIn(List.of(wanted.getId()));
+
+        assertThat(found).hasSize(2);
+        assertThat(found).extracting(f -> f.getFormateur().getId()).containsOnly(wanted.getId());
+    }
 }

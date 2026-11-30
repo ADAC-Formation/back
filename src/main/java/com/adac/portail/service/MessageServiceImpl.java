@@ -2,6 +2,7 @@ package com.adac.portail.service;
 
 import com.adac.portail.dto.request.MessageFilterType;
 import com.adac.portail.dto.request.SendMessageRequest;
+import com.adac.portail.dto.response.ConversationFormationResponse;
 import com.adac.portail.dto.response.ConversationResponse;
 import com.adac.portail.dto.response.MessageResponse;
 import com.adac.portail.dto.response.UserResponse;
@@ -17,6 +18,7 @@ import com.adac.portail.exception.ResourceNotFoundException;
 import com.adac.portail.exception.UnauthorizedException;
 import com.adac.portail.mapper.MessageMapper;
 import com.adac.portail.mapper.UserMapper;
+import com.adac.portail.repository.FormationRepository;
 import com.adac.portail.repository.InscriptionRepository;
 import com.adac.portail.repository.MessageRecipientRepository;
 import com.adac.portail.repository.MessageRepository;
@@ -36,12 +38,15 @@ import org.slf4j.LoggerFactory;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -65,6 +70,7 @@ public class MessageServiceImpl implements MessageService {
     private final NotificationService notificationService;
     private final FormationService formationService;
     private final InscriptionRepository inscriptionRepository;
+    private final FormationRepository formationRepository;
     private final PlatformTransactionManager transactionManager;
     private final ActivationService activationService;
 
@@ -98,6 +104,8 @@ public class MessageServiceImpl implements MessageService {
 
         Map<Long, User> partnerById = userRepository.findAllById(partnerIds).stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
+        Map<Long, List<ConversationFormationResponse>> formationsByPartnerId =
+                visibleFormationsByPartner(currentUser, partnerById.values());
 
         return lastMessageIdByPartnerId.entrySet().stream()
                 .map(entry -> {
@@ -108,10 +116,70 @@ public class MessageServiceImpl implements MessageService {
                             .participant(userMapper.toResponse(partnerById.get(partnerId)))
                             .lastMessage(toMessageResponse(lastMessage, recipientRowByMessageId.get(lastMessage.getId())))
                             .unreadCount(unreadCountBySenderId.getOrDefault(partnerId, 0L).intValue())
+                            .formations(formationsByPartnerId.getOrDefault(partnerId, List.of()))
                             .build();
                 })
                 .sorted(Comparator.comparing((ConversationResponse c) -> c.getLastMessage().getCreatedAt()).reversed())
                 .toList();
+    }
+
+    // Formations de chaque interlocuteur (NOTES-06 du front) : celles où un stagiaire est inscrit, celles qu'un
+    // formateur anime ; aucune pour une chargée de formation. Deux requêtes pour toute la liste, puis seules
+    // restent les formations que l'appelant peut voir, triées par intitulé.
+    private Map<Long, List<ConversationFormationResponse>> visibleFormationsByPartner(User caller, Collection<User> partners) {
+        List<Long> stagiaireIds = idsWithRole(partners, Role.STAGIAIRE);
+        List<Long> formateurIds = idsWithRole(partners, Role.ADMIN);
+        Map<Long, List<Formation>> formationsByPartnerId = new HashMap<>();
+        if (!stagiaireIds.isEmpty()) {
+            inscriptionRepository.findAllWithFormationByStagiaireIdIn(stagiaireIds).forEach(inscription ->
+                    formationsByPartnerId.computeIfAbsent(inscription.getStagiaire().getId(), id -> new ArrayList<>())
+                            .add(inscription.getFormation()));
+        }
+        if (!formateurIds.isEmpty()) {
+            formationRepository.findAllByFormateur_IdIn(formateurIds).forEach(formation ->
+                    formationsByPartnerId.computeIfAbsent(formation.getFormateur().getId(), id -> new ArrayList<>())
+                            .add(formation));
+        }
+        if (formationsByPartnerId.isEmpty()) {
+            return Map.of();
+        }
+
+        Predicate<Formation> visible = formationVisibleTo(caller);
+        return formationsByPartnerId.entrySet().stream().collect(Collectors.toMap(
+                Map.Entry::getKey,
+                entry -> entry.getValue().stream()
+                        .filter(visible)
+                        .sorted(Comparator.comparing(Formation::getIntitule, String.CASE_INSENSITIVE_ORDER))
+                        .map(MessageServiceImpl::toConversationFormation)
+                        .toList()));
+    }
+
+    private static List<Long> idsWithRole(Collection<User> users, Role role) {
+        return users.stream().filter(user -> user.getRole() == role).map(User::getId).toList();
+    }
+
+    // Chargée de formation : toutes ; formateur : celles qu'il anime ; stagiaire : celles où il est inscrit.
+    private Predicate<Formation> formationVisibleTo(User caller) {
+        return switch (caller.getRole()) {
+            case SUPER_ADMIN -> formation -> true;
+            case ADMIN -> formation -> formation.getFormateur() != null
+                    && caller.getId().equals(formation.getFormateur().getId());
+            case STAGIAIRE -> {
+                Set<Long> enrolledIds = inscriptionRepository.findFormationsByStagiaire(caller).stream()
+                        .map(Formation::getId).collect(Collectors.toSet());
+                yield formation -> enrolledIds.contains(formation.getId());
+            }
+        };
+    }
+
+    private static ConversationFormationResponse toConversationFormation(Formation formation) {
+        return ConversationFormationResponse.builder()
+                .id(formation.getId())
+                .intitule(formation.getIntitule())
+                .status(formation.getStatus())
+                .dateDebut(formation.getDateDebut())
+                .dateFin(formation.getDateFin())
+                .build();
     }
 
     @Override

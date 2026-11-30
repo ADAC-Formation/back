@@ -670,6 +670,10 @@ Liste des conversations (derniers messages de chaque fil).
 // 200 OK → ConversationResponse[]
 // Triées par date DESC (plus récent en premier)
 ```
+Chaque conversation porte `formations` : les formations de l'autre participant (celles où un stagiaire est
+inscrit, celles qu'un formateur anime ; aucune pour une chargée de formation), **limitées à celles que
+l'appelant peut voir** : toutes pour SUPER_ADMIN, celles qu'il anime pour ADMIN, celles où il est inscrit
+pour STAGIAIRE. Triées par intitulé. Sert au filtre « Formation » de la messagerie (NOTES-06 du front).
 
 ### GET /api/messages/recipients
 Liste des utilisateurs que l'appelant peut contacter (mêmes règles de rôle que `POST /send`, l'appelant est exclu).
@@ -926,6 +930,16 @@ pièce jointe (`capture.png|jpg|webp`).
 | participant | UserResponse | UserResponse | l'autre personne |
 | lastMessage | MessageResponse | MessageResponse | |
 | unreadCount | int | number | |
+| formations | List<ConversationFormationResponse> | ConversationFormationResponse[] | formations de l'autre participant visibles par l'appelant, triées par intitulé ; `[]` si aucune |
+
+### ConversationFormationResponse
+| Champ Java | Type Java | Type JS | Notes |
+|---|---|---|---|
+| id | Long | number | |
+| intitule | String | string | |
+| status | FormationStatus (enum) | string | `'ACTIVE'` ou `'ARCHIVED'` |
+| dateDebut | LocalDate | string | `YYYY-MM-DD` |
+| dateFin | LocalDate | string | `YYYY-MM-DD` |
 
 ### NotificationResponse
 | Champ Java | Type Java | Type JS | Notes |

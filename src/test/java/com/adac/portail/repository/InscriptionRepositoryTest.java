@@ -255,4 +255,27 @@ class InscriptionRepositoryTest {
                 .extracting(User::getEmail)
                 .doesNotContain("inscr-repo-not-enrolled-at-all@adac.fr");
     }
+
+    // NOTES-06 du front : formations de plusieurs stagiaires en une requête, formation chargée avec l'inscription.
+    @Test
+    void findAllWithFormationByStagiaireIdInReturnsOnlyTheGivenStagiairesInscriptions() {
+        User superAdmin = saveUser("inscr-repo-conv-admin@adac.fr", Role.SUPER_ADMIN);
+        Formation formation = saveFormation(superAdmin, null);
+        Formation other = saveFormation(superAdmin, null);
+        User wanted1 = saveUser("inscr-repo-conv-1@adac.fr", Role.STAGIAIRE);
+        User wanted2 = saveUser("inscr-repo-conv-2@adac.fr", Role.STAGIAIRE);
+        User ignored = saveUser("inscr-repo-conv-3@adac.fr", Role.STAGIAIRE);
+        inscriptionRepository.save(Inscription.builder().stagiaire(wanted1).formation(formation).build());
+        inscriptionRepository.save(Inscription.builder().stagiaire(wanted1).formation(other).build());
+        inscriptionRepository.save(Inscription.builder().stagiaire(wanted2).formation(formation).build());
+        inscriptionRepository.save(Inscription.builder().stagiaire(ignored).formation(formation).build());
+
+        List<Inscription> found = inscriptionRepository.findAllWithFormationByStagiaireIdIn(
+                List.of(wanted1.getId(), wanted2.getId()));
+
+        assertThat(found).hasSize(3);
+        assertThat(found).extracting(i -> i.getStagiaire().getId())
+                .containsOnly(wanted1.getId(), wanted2.getId());
+        assertThat(found).extracting(i -> i.getFormation().getIntitule()).containsOnly("Formation SST");
+    }
 }
