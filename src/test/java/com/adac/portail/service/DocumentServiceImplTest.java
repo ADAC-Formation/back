@@ -1035,6 +1035,16 @@ class DocumentServiceImplTest {
     }
 
     @Test
+    void copyOfAnotherFormateursQualificationReturnsForbiddenNotBadRequest() {
+        Document cv = support(formateur(12L));
+        cv.setCategory(DocumentCategory.QUALIFICATION);
+        when(documentRepository.findById(40L)).thenReturn(Optional.of(cv));
+
+        assertThatThrownBy(() -> documentService.copyToFormation(40L, 7L, principal(formateur(13L))))
+                .isInstanceOf(UnauthorizedException.class);
+    }
+
+    @Test
     void copyIntoAnotherFormateursFormationReturnsForbidden() {
         User jeanne = formateur(12L);
         when(documentRepository.findById(40L)).thenReturn(Optional.of(support(jeanne)));

@@ -142,11 +142,14 @@ public class DocumentServiceImpl implements DocumentService {
     public DocumentResponse copyToFormation(Long documentId, Long formationId, AdacUserDetails principal) {
         Document source = documentRepository.findById(documentId)
                 .orElseThrow(() -> new ResourceNotFoundException(DOCUMENT_NOT_FOUND));
+        User caller = principal.getUser();
+        // Droits avant la catégorie : un formateur ne doit rien apprendre des fichiers d'un autre compte.
+        if (source.getOwner() != null) {
+            assertCanAccessAccount(source.getOwner().getId(), caller);
+        }
         if (source.getCategory() != DocumentCategory.LIBRARY) {
             throw new BadRequestException(NOT_A_SUPPORT);
         }
-        User caller = principal.getUser();
-        assertCanAccessAccount(source.getOwner().getId(), caller);
         Formation formation = formationRepository.findById(formationId)
                 .orElseThrow(() -> new ResourceNotFoundException(FORMATION_NOT_FOUND));
         assertCanUploadToFormation(formation, caller);
