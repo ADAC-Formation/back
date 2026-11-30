@@ -42,7 +42,7 @@ public class MessageController {
 
     private final MessageService messageService;
 
-    @Operation(summary = "List conversations", description = "One entry per correspondent, most recently active first, archived ones included (archived: true for the caller).")
+    @Operation(summary = "List conversations", description = "One entry per correspondent, most recently active first, archived ones included (archived: true for the caller). Each entry lists the correspondent's formations the caller can see (all for SUPER_ADMIN, their own for ADMIN, shared ones for STAGIAIRE), sorted by title.")
     @ApiResponse(responseCode = "200", description = "OK")
     @GetMapping
     public ResponseEntity<List<ConversationResponse>> getConversations(@AuthenticationPrincipal AdacUserDetails principal) {

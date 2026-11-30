@@ -1,8 +1,10 @@
 package com.adac.portail.controller;
 
+import com.adac.portail.dto.response.ConversationFormationResponse;
 import com.adac.portail.dto.response.ConversationResponse;
 import com.adac.portail.dto.response.MessageResponse;
 import com.adac.portail.dto.response.UserResponse;
+import com.adac.portail.entity.enums.FormationStatus;
 import com.adac.portail.entity.enums.Role;
 import com.adac.portail.exception.BadRequestException;
 import com.adac.portail.exception.ResourceNotFoundException;
@@ -22,6 +24,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -70,6 +73,27 @@ class MessageControllerTest {
         mockMvc.perform(get("/api/messages"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    // NOTES-06 du front : chaque conversation expose les formations de l'interlocuteur.
+    @Test
+    @WithMockAdacUser(role = Role.SUPER_ADMIN)
+    void getConversationsSerializesTheParticipantsFormations() throws Exception {
+        AdacUserDetails principal = currentPrincipal();
+        when(messageService.getConversations(eq(principal))).thenReturn(List.of(ConversationResponse.builder()
+                .conversationId(2L)
+                .formations(List.of(ConversationFormationResponse.builder()
+                        .id(10L).intitule("Secours").status(FormationStatus.ARCHIVED)
+                        .dateDebut(LocalDate.of(2027, 2, 2)).dateFin(LocalDate.of(2027, 2, 4)).build()))
+                .build()));
+
+        mockMvc.perform(get("/api/messages"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].formations[0].id").value(10))
+                .andExpect(jsonPath("$[0].formations[0].intitule").value("Secours"))
+                .andExpect(jsonPath("$[0].formations[0].status").value("ARCHIVED"))
+                .andExpect(jsonPath("$[0].formations[0].dateDebut").value("2027-02-02"))
+                .andExpect(jsonPath("$[0].formations[0].dateFin").value("2027-02-04"));
     }
 
     @Test

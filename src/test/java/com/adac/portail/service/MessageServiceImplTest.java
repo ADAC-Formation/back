@@ -2,14 +2,17 @@ package com.adac.portail.service;
 
 import com.adac.portail.dto.request.MessageFilterType;
 import com.adac.portail.dto.request.SendMessageRequest;
+import com.adac.portail.dto.response.ConversationFormationResponse;
 import com.adac.portail.dto.response.ConversationResponse;
 import com.adac.portail.dto.response.MessageResponse;
 import com.adac.portail.dto.response.UserResponse;
 import com.adac.portail.entity.Formation;
+import com.adac.portail.entity.Inscription;
 import com.adac.portail.entity.Message;
 import com.adac.portail.entity.MessageRecipient;
 import com.adac.portail.entity.User;
 import com.adac.portail.entity.enums.EntityType;
+import com.adac.portail.entity.enums.FormationStatus;
 import com.adac.portail.entity.enums.NotificationType;
 import com.adac.portail.entity.enums.Role;
 import com.adac.portail.exception.BadRequestException;
@@ -17,6 +20,7 @@ import com.adac.portail.exception.ResourceNotFoundException;
 import com.adac.portail.exception.UnauthorizedException;
 import com.adac.portail.mapper.MessageMapper;
 import com.adac.portail.mapper.UserMapper;
+import com.adac.portail.repository.FormationRepository;
 import com.adac.portail.repository.ConversationArchiveRepository;
 import com.adac.portail.repository.InscriptionRepository;
 import com.adac.portail.repository.MessageRecipientRepository;
@@ -33,6 +37,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -75,6 +80,9 @@ class MessageServiceImplTest {
 
     @Mock
     private InscriptionRepository inscriptionRepository;
+
+    @Mock
+    private FormationRepository formationRepository;
 
     @Mock
     private ActivationService activationService;
@@ -724,6 +732,111 @@ class MessageServiceImplTest {
         assertThat(result).extracting(ConversationResponse::getConversationId).containsExactly(3L, 2L);
         assertThat(result.get(0).getUnreadCount()).isEqualTo(2);
         assertThat(result.get(1).getUnreadCount()).isEqualTo(0);
+    }
+
+    // NOTES-06 du front : chaque conversation porte les formations de l'interlocuteur que l'appelant peut voir.
+
+    private static Formation formation(long id, String intitule, User formateur) {
+        return Formation.builder().id(id).intitule(intitule).formateur(formateur)
+                .status(FormationStatus.ACTIVE)
+                .dateDebut(LocalDate.of(2027, 2, 2)).dateFin(LocalDate.of(2027, 2, 4)).build();
+    }
+
+    private static Inscription inscription(User stagiaire, Formation formation) {
+        return Inscription.builder().stagiaire(stagiaire).formation(formation).build();
+    }
+
+    // Une conversation par interlocuteur, toutes du même instant : seul le champ `formations` est vérifié.
+    private void stubConversationsWith(User currentUser, User... partners) {
+        List<Long> partnerIds = java.util.Arrays.stream(partners).map(User::getId).toList();
+        when(messageRepository.findConversationPartnerIds(currentUser.getId())).thenReturn(partnerIds);
+        List<MessageRepository.PartnerLastMessageId> lastIds = partnerIds.stream()
+                .map(id -> partnerLastMessageId(id, 100L + id)).toList();
+        when(messageRepository.findLastMessageIdPerPartner(currentUser.getId(), partnerIds)).thenReturn(lastIds);
+        OffsetDateTime now = OffsetDateTime.now();
+        List<Message> messages = partnerIds.stream()
+                .map(id -> Message.builder().id(100L + id).sender(currentUser).createdAt(now).build()).toList();
+        when(messageRepository.findAllByIdWithSender(any())).thenReturn(messages);
+        when(messageRecipientRepository.findAllByMessageInAndRecipientIdIn(any(), any())).thenReturn(List.of());
+        when(messageRecipientRepository.countUnreadGroupedBySender(currentUser)).thenReturn(List.of());
+        when(userRepository.findAllById(partnerIds)).thenReturn(List.of(partners));
+        when(messageMapper.toResponse(any(Message.class)))
+                .thenAnswer(call -> MessageResponse.builder().createdAt(now).build());
+        when(userMapper.toResponse(any(User.class))).thenReturn(UserResponse.builder().build());
+    }
+
+    private static List<String> formationTitlesFor(List<ConversationResponse> conversations, long partnerId) {
+        return conversations.stream().filter(c -> c.getConversationId() == partnerId).findFirst().orElseThrow()
+                .getFormations().stream().map(ConversationFormationResponse::getIntitule).toList();
+    }
+
+    @Test
+    void getConversationsGivesTheChargeeEveryFormationOfEachPartnerSortedByTitle() {
+        User chargee = user(1L, Role.SUPER_ADMIN, true);
+        User stagiaire = user(2L, Role.STAGIAIRE, true);
+        User formateur = user(3L, Role.ADMIN, true);
+        User otherChargee = user(4L, Role.SUPER_ADMIN, true);
+        stubConversationsWith(chargee, stagiaire, formateur, otherChargee);
+        Formation secours = formation(10L, "Secours", formateur);
+        Formation accueil = formation(11L, "Accueil", user(9L, Role.ADMIN, true));
+        when(inscriptionRepository.findAllWithFormationByStagiaireIdIn(List.of(2L)))
+                .thenReturn(List.of(inscription(stagiaire, secours), inscription(stagiaire, accueil)));
+        when(formationRepository.findAllByFormateur_IdIn(List.of(3L))).thenReturn(List.of(secours));
+
+        List<ConversationResponse> result = messageService.getConversations(principal(chargee));
+
+        assertThat(formationTitlesFor(result, 2L)).containsExactly("Accueil", "Secours");
+        assertThat(formationTitlesFor(result, 3L)).containsExactly("Secours");
+        assertThat(formationTitlesFor(result, 4L)).isEmpty();
+    }
+
+    @Test
+    void getConversationsGivesAFormateurOnlyTheFormationsTheyTeach() {
+        User formateur = user(1L, Role.ADMIN, true);
+        User stagiaire = user(2L, Role.STAGIAIRE, true);
+        stubConversationsWith(formateur, stagiaire);
+        Formation mine = formation(10L, "Secours", formateur);
+        Formation someoneElses = formation(11L, "Accueil", user(9L, Role.ADMIN, true));
+        when(inscriptionRepository.findAllWithFormationByStagiaireIdIn(List.of(2L)))
+                .thenReturn(List.of(inscription(stagiaire, mine), inscription(stagiaire, someoneElses)));
+
+        List<ConversationResponse> result = messageService.getConversations(principal(formateur));
+
+        assertThat(formationTitlesFor(result, 2L)).containsExactly("Secours");
+    }
+
+    @Test
+    void getConversationsGivesAStagiaireOnlyTheFormationsTheyShare() {
+        User stagiaire = user(1L, Role.STAGIAIRE, true);
+        User formateur = user(3L, Role.ADMIN, true);
+        stubConversationsWith(stagiaire, formateur);
+        Formation shared = formation(10L, "Secours", formateur);
+        Formation notMine = formation(11L, "Accueil", formateur);
+        when(formationRepository.findAllByFormateur_IdIn(List.of(3L))).thenReturn(List.of(shared, notMine));
+        when(inscriptionRepository.findFormationsByStagiaire(stagiaire)).thenReturn(List.of(shared));
+
+        List<ConversationResponse> result = messageService.getConversations(principal(stagiaire));
+
+        assertThat(formationTitlesFor(result, 3L)).containsExactly("Secours");
+    }
+
+    @Test
+    void getConversationsDescribesEachFormationWithItsStatusAndDates() {
+        User chargee = user(1L, Role.SUPER_ADMIN, true);
+        User stagiaire = user(2L, Role.STAGIAIRE, true);
+        stubConversationsWith(chargee, stagiaire);
+        Formation archived = formation(10L, "Secours", user(9L, Role.ADMIN, true));
+        archived.setStatus(FormationStatus.ARCHIVED);
+        when(inscriptionRepository.findAllWithFormationByStagiaireIdIn(List.of(2L)))
+                .thenReturn(List.of(inscription(stagiaire, archived)));
+
+        ConversationFormationResponse described = messageService.getConversations(principal(chargee))
+                .get(0).getFormations().get(0);
+
+        assertThat(described.getId()).isEqualTo(10L);
+        assertThat(described.getStatus()).isEqualTo(FormationStatus.ARCHIVED);
+        assertThat(described.getDateDebut()).isEqualTo(LocalDate.of(2027, 2, 2));
+        assertThat(described.getDateFin()).isEqualTo(LocalDate.of(2027, 2, 4));
     }
 
     @Test

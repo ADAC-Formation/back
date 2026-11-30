@@ -486,6 +486,19 @@ Conserver la branche et les changements existants. Préserver les changements é
 - Étape suivante : push et PR seulement sur demande de Manon
 - Risques, divergences ou décisions attendues : changement de contrat (`formationIds` devient obligatoire) : tout autre client qui créait un stagiaire sans formation reçoit désormais `400`. Le seul client connu est le front, déjà à jour (J11)
 
+## Évolution — Formations de l'interlocuteur dans la liste des conversations (`feature/conversation-formations`, NOTES-06)
+
+- Outil ayant préparé le rapport : Claude Code (session de Manon, D66 du front ; plan validé par Manon le 2026-11-30)
+- Branche et HEAD observés : feature/conversation-formations / f63018f (= `origin/dev`) avant le commit
+- Statut de la fiche et de docs/TICKETS.md : sans ticket (décision de Manon : NOTES-06, #76 du front ; Q22 de `points-pour-charlotte.md`)
+- Dépendances vérifiées : aucune ; part de `origin/dev` à jour
+- Travail réalisé : `ConversationResponse` gagne `formations` (`ConversationFormationResponse` : `id`, `intitule`, `status`, `dateDebut`, `dateFin`). Formations d'un interlocuteur stagiaire = ses inscriptions, d'un formateur = celles qu'il anime, d'une chargée = aucune ; filtrées selon l'appelant (SUPER_ADMIN : toutes ; ADMIN : celles qu'il anime ; STAGIAIRE : celles où il est inscrit) et triées par intitulé. Deux requêtes groupées pour toute la liste (`InscriptionRepository.findAllWithFormationByStagiaireIdIn`, `FormationRepository.findAllByFormateur_IdIn`), plus une pour un appelant stagiaire ; aucun N+1. Changement additif : aucun champ retiré ni renommé
+- Tests exécutés : `MessageServiceImplTest` (4 nouveaux : chargée, formateur sans fuite des formations d'un autre formateur, stagiaire limité aux formations partagées, description complète) : RED (compilation : `ConversationFormationResponse` absent), puis GREEN ; `InscriptionRepositoryTest` et `FormationRepositoryTest` (une requête chacun) : écrits avant l'implémentation mais lancés seulement après (verts) ; `MessageControllerTest.getConversationsSerializesTheParticipantsFormations` documente le JSON ; `mvn test` complet sur PostgreSQL 16 jetable : 754 tests, 1 échec **déjà présent sur `origin/dev`** (`FlywayMigrationTest.flywayMigratedV7AndHibernateOnlyValidates` attend V7, `dev` contient V8)
+- Revue : pas d'agent `review-code` disponible dans cet environnement : signalé ; diff relu à la main (autorisations par rôle, requêtes groupées, `formateur` paresseux lu par son seul identifiant). Aucun BLOCKING ni CRITICAL
+- Documentation mise à jour : docs/tech.md (§7 `GET /api/messages`, `ConversationResponse`, `ConversationFormationResponse`), description Swagger, ce rapport ; journal du front `docs/charlotte/changements-back.md`
+- État Git observé : seuls les fichiers de cette évolution sont modifiés
+- Étape suivante : push et PR seulement sur demande de Manon
+- Risques, divergences ou décisions attendues : expose à un formateur les formations (les siennes seulement) de ses interlocuteurs, et à un stagiaire les formations partagées : aucune donnée qu'ils ne voient pas déjà par `GET /api/formations`
 ## Fonctionnalité — Archiver une conversation (`feature/conversation-archive`, NOTES-20)
 
 - Outil ayant préparé le rapport : Claude Code (session de Manon, D66 du front ; plan validé par Manon le 2026-11-30, migration comprise)

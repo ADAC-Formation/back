@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,6 +37,11 @@ public interface InscriptionRepository extends JpaRepository<Inscription, Long> 
     List<Formation> findFormationsByStagiaire(@Param("stagiaire") User stagiaire);
 
     Optional<Inscription> findByStagiaire_IdAndFormation_Id(Long stagiaireId, Long formationId);
+
+    // Inscriptions de plusieurs stagiaires, formation chargée en même temps (liste des conversations,
+    // NOTES-06 du front) : une requête au lieu d'une par stagiaire.
+    @Query("select i from Inscription i join fetch i.formation where i.stagiaire.id in :stagiaireIds")
+    List<Inscription> findAllWithFormationByStagiaireIdIn(@Param("stagiaireIds") Collection<Long> stagiaireIds);
 
     @Query("""
             select distinct i.stagiaire from Inscription i
