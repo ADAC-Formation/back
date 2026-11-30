@@ -35,6 +35,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final UserRepository userRepository;
     private final NotificationMapper notificationMapper;
     private final NotificationEmailDispatcher emailDispatcher;
+    private final ActivationService activationService;
 
     @Override
     @Transactional
@@ -53,7 +54,7 @@ public class NotificationServiceImpl implements NotificationService {
                 .entityType(entityType)
                 .entityId(entityId)
                 .build());
-        if (!sameNotificationStillUnread) {
+        if (!sameNotificationStillUnread && !isSuspended(recipient)) {
             emailAfterCommit(recipient, storedContent, pathFor(entityType, entityId));
         }
     }
@@ -72,6 +73,12 @@ public class NotificationServiceImpl implements NotificationService {
                 emailDispatcher.send(recipient, content, path);
             }
         });
+    }
+
+    // Suspendu = inactif après une activation (même règle que les inscriptions et le message groupé). Un compte
+    // suspendu ne reçoit plus d'e-mail ; un compte jamais activé, si (décision de Manon du 2026-11-30).
+    private boolean isSuspended(User user) {
+        return !user.isActive() && activationService.hasEverActivated(user);
     }
 
     // Mêmes cibles que la cloche du front (notificationTargets.js) : MESSAGE = l'autre participant.

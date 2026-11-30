@@ -44,6 +44,9 @@ class NotificationServiceImplTest {
     @Mock
     private NotificationEmailDispatcher emailDispatcher;
 
+    @Mock
+    private ActivationService activationService;
+
     @InjectMocks
     private NotificationServiceImpl notificationService;
 
@@ -119,6 +122,33 @@ class NotificationServiceImplTest {
 
         verify(notificationRepository).save(any(Notification.class));
         verify(emailDispatcher, never()).send(any(), any(), any());
+    }
+
+    // Décision de Manon (2026-11-30) : un compte suspendu ne reçoit plus d'e-mail ; la notification reste enregistrée.
+    @Test
+    void notifyDoesNotEmailASuspendedAccount() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).isActive(false).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+        when(activationService.hasEverActivated(recipient)).thenReturn(true);
+
+        notificationService.notify(5L, NotificationType.DOCUMENT_UPLOADED, "Nouveau document déposé : a.pdf",
+                EntityType.FORMATION, 7L);
+
+        verify(notificationRepository).save(any(Notification.class));
+        verify(emailDispatcher, never()).send(any(), any(), any());
+    }
+
+    // Un compte jamais activé (inactif, sans activation passée) reçoit ses e-mails (M5).
+    @Test
+    void notifyEmailsANeverActivatedAccount() {
+        User recipient = User.builder().id(5L).role(Role.STAGIAIRE).isActive(false).build();
+        when(userRepository.findById(5L)).thenReturn(Optional.of(recipient));
+        when(activationService.hasEverActivated(recipient)).thenReturn(false);
+
+        notificationService.notify(5L, NotificationType.DOCUMENT_UPLOADED, "Nouveau document déposé : a.pdf",
+                EntityType.FORMATION, 7L);
+
+        verify(emailDispatcher).send(recipient, "Nouveau document déposé : a.pdf", "/formations/7");
     }
 
     @Test
