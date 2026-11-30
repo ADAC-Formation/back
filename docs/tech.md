@@ -616,12 +616,15 @@ journalisé sans faire échouer la désinscription. Refusé sur une formation ar
 
 Un document est rattaché à **exactement une** cible : une formation (`formationId`), une inscription (`inscriptionId`) ou le compte d'un formateur (`userId`, section « Parcours et qualifications » : CV, diplômes — indicateur Qualiopi 21, NOTES-07 du front). Droits sur un compte formateur : `SUPER_ADMIN` sur tout compte formateur ; `ADMIN` sur son propre compte seulement (y compris un fichier qu'y a déposé la chargée de formation) ; tout autre appelant `403`. `userId` d'un compte inconnu → `404` ; d'un compte qui n'est pas `ADMIN` → `400`.
 
+Les fichiers d'un compte ont une **catégorie** (`category`, NOTES-08 du front) : `QUALIFICATION` (« Parcours et qualifications », valeur prise quand `category` est absent) ou `LIBRARY` (« Supports à envoyer » : ce que le formateur garde pour l'envoyer dans ses formations, voir `POST /api/documents/{id}/copies`). Mêmes droits pour les deux catégories. `category` avec `formationId` ou `inscriptionId`, ou une valeur inconnue → `400`.
+
 ### GET /api/documents
 Liste des documents selon le contexte.
 ```json
 // Query params : ?formationId=1 | ?inscriptionId=3 | ?userId=12 — exactement un
+//   avec ?userId : ?category=QUALIFICATION (défaut) | LIBRARY — seuls les fichiers de cette catégorie
 // 200 OK → DocumentResponse[]
-// 400 — aucun ou plusieurs paramètres ; userId qui n'est pas un formateur
+// 400 — aucun ou plusieurs paramètres ; userId qui n'est pas un formateur ; category sans userId, ou inconnue
 // 403 — userId : ni la chargée de formation ni le formateur lui-même
 // 404 — userId : compte inconnu
 ```
@@ -634,24 +637,39 @@ Uploader un document.
 //   file: File
 //   formationId: number (nullable)
 //   inscriptionId: number (nullable)
-//   userId: number (nullable) — compte d'un formateur (« Parcours et qualifications »)
+//   userId: number (nullable) — compte d'un formateur
 //   — exactement un des trois doit être renseigné
+//   category: 'QUALIFICATION' | 'LIBRARY' (nullable) — avec userId seulement ; QUALIFICATION si absent
 
 // Rôles :
 //   SUPER_ADMIN → formationId, inscriptionId ou userId (tout compte formateur)
 //   ADMIN → formationId (ses formations) ou userId (son propre compte)
 //   STAGIAIRE → inscriptionId uniquement (ses inscriptions)
 
-// Dépôt d'un formateur sur son propre compte : notification QUALIFICATION_UPLOADED à chaque
-// SUPER_ADMIN actif, dans la cloche seulement (aucun e-mail) — voir § 8. Dépôt de la chargée : aucune notification.
+// Dépôt d'un formateur sur son propre compte, catégorie QUALIFICATION : notification QUALIFICATION_UPLOADED
+// à chaque SUPER_ADMIN actif, dans la cloche seulement (aucun e-mail) — voir § 8. Dépôt de la chargée, ou
+// d'un support (LIBRARY) : aucune notification.
 
 // 201 Created → DocumentResponse
 // Formats acceptés : pdf, jpg, jpeg, png, docx, xlsx — 10 Mo max
-// 400 — type de fichier non autorisé ou taille dépassée
+// 400 — type de fichier non autorisé ou taille dépassée ; category sans userId, ou inconnue
 // 403 — droits insuffisants
 // 404 — formation, inscription ou compte inconnu
 // 409 — formation archivée, ou compte formateur suspendu (inactif après une activation ; un compte
 //       jamais activé accepte les dépôts)
+```
+
+### POST /api/documents/{id}/copies
+Envoyer un support (document `LIBRARY` d'un compte formateur) dans une formation, en **copie indépendante** (NOTES-08 du front) : un nouveau document de la formation, même fichier et même nom, déposé par l'appelant. Supprimer le support ne touche pas la copie ; un support peut être envoyé dans plusieurs formations (un appel par formation). La copie suit les règles d'un dépôt sur la formation, notification `DOCUMENT_UPLOADED` aux inscrits (et son e-mail, § 8) comprise. Un compte formateur suspendu n'empêche pas l'envoi.
+```json
+// Body : { "formationId": 7 }   // requis
+// Rôles : l'appelant doit pouvoir lire le support (SUPER_ADMIN, ou le formateur propriétaire) et déposer
+//   sur la formation (SUPER_ADMIN : toutes ; ADMIN : ses formations)
+// 201 Created → DocumentResponse (la copie : formationId renseigné, userId et category null)
+// 400 — formationId absent ; le document n'est pas un support (LIBRARY)
+// 403 — support d'un autre compte, ou formation d'un autre formateur
+// 404 — document ou formation inconnus
+// 409 — formation archivée
 ```
 
 ### GET /api/documents/{id}/download
@@ -803,7 +821,7 @@ Marquer un message comme lu — un seul message, pas tout le fil de conversation
 > — il n'existe pas d'endpoint pour récupérer un message unique, donc la navigation "cliquer la
 > notification" doit rouvrir le fil, pas un message isolé (TICKET-029).
 
-**Types** : `NEW_MESSAGE` (tout message reçu, groupé compris), `DOCUMENT_UPLOADED` (document déposé sur une formation ou pour un stagiaire), `FORMATION_ENROLLED` (inscription à une formation : « Vous êtes inscrit(e) à la formation « Intitulé » du jj/mm/aaaa », `entityType = 'FORMATION'`). `FORMATION_UPDATED` existe mais rien ne le crée. `QUALIFICATION_UPLOADED` (un formateur a déposé un fichier sur son compte : « Prénom Nom a ajouté un fichier à son parcours et ses qualifications », `entityType = 'USER'`, `entityId` = id du formateur ; destinataires : les `SUPER_ADMIN` actifs).
+**Types** : `NEW_MESSAGE` (tout message reçu, groupé compris), `DOCUMENT_UPLOADED` (document déposé sur une formation ou pour un stagiaire), `FORMATION_ENROLLED` (inscription à une formation : « Vous êtes inscrit(e) à la formation « Intitulé » du jj/mm/aaaa », `entityType = 'FORMATION'`). `FORMATION_UPDATED` existe mais rien ne le crée. `QUALIFICATION_UPLOADED` (un formateur a déposé un fichier de la catégorie `QUALIFICATION` sur son compte ; un support `LIBRARY` ne notifie personne : « Prénom Nom a ajouté un fichier à son parcours et ses qualifications », `entityType = 'USER'`, `entityId` = id du formateur ; destinataires : les `SUPER_ADMIN` actifs).
 
 **E-mail** : chaque notification part aussi par e-mail à son destinataire (**sauf le type `QUALIFICATION_UPLOADED`**, qui reste dans la cloche), quel que soit son rôle et `emailNotificationsEnabled`, **sauf** à un compte suspendu (inactif après une activation ; un compte jamais activé les reçoit) et s'il a déjà une notification non lue (et non retirée de la cloche) du même `type`, `entityType` et `entityId` : un seul e-mail tant qu'il n'a pas lu. L'e-mail reprend `content` et un bouton « Ouvrir le portail » vers la page concernée (`/messages/{entityId}`, `/formations/{entityId}`, `/admin/formateurs/{entityId}`, sinon `/notifications`), jamais le corps d'un message. Il part après le commit, hors du fil de la requête : un échec d'envoi est journalisé et ne fait jamais échouer l'action.
 
@@ -945,7 +963,8 @@ pièce jointe (`capture.png|jpg|webp`).
 | uploadedBy | UploaderResponse | `{ id, prenom, nom }` | uniquement ces 3 champs (pas d'e-mail ni de rôle) ; le téléchargement passe par `GET /api/documents/{id}/download` |
 | formationId | Long (nullable) | `number \| null` | |
 | inscriptionId | Long (nullable) | `number \| null` | |
-| userId | Long (nullable) | `number \| null` | compte formateur propriétaire (« Parcours et qualifications ») ; `null` pour un document de formation ou d'inscription |
+| userId | Long (nullable) | `number \| null` | compte formateur propriétaire (« Parcours et qualifications » ou support à envoyer) ; `null` pour un document de formation ou d'inscription |
+| category | DocumentCategory (nullable) | `'QUALIFICATION' \| 'LIBRARY' \| null` | catégorie d'un document de compte ; `null` pour un document de formation ou d'inscription |
 | createdAt | LocalDateTime | string | ISO 8601 |
 
 ### MessageResponse

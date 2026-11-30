@@ -78,6 +78,7 @@ erDiagram
         bigint formation_id FK "nullable"
         bigint inscription_id FK "nullable"
         bigint owner_user_id FK "nullable — compte formateur, « Parcours et qualifications » (V9) ; exactement une cible parmi formation_id, inscription_id, owner_user_id"
+        varchar category "nullable — QUALIFICATION ou LIBRARY (V10) ; renseignée si et seulement si owner_user_id l'est"
         timestamptz created_at "DEFAULT NOW()"
     }
 
