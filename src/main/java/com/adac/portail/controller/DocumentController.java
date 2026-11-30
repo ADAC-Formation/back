@@ -1,5 +1,6 @@
 package com.adac.portail.controller;
 
+import com.adac.portail.dto.request.CopyDocumentRequest;
 import com.adac.portail.dto.response.DocumentResponse;
 import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.dto.response.ErrorResponse;
@@ -13,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -78,6 +81,26 @@ public class DocumentController {
             @RequestParam(required = false) DocumentCategory category,
             @AuthenticationPrincipal AdacUserDetails principal) {
         return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, userId, category, principal));
+    }
+
+    @Operation(summary = "Send a library document to a formation", description = "Copies a LIBRARY document of a formateur account into a formation: new formation document, same file, uploaded by the caller (NOTES-08). Caller must be able to read the source account (SUPER_ADMIN, or the formateur himself) and to upload to the formation (SUPER_ADMIN any; ADMIN own formations). Notifies the formation's stagiaires like an upload.")
+    @ApiResponse(responseCode = "201", description = "Created — the copy",
+            content = @Content(schema = @Schema(implementation = DocumentResponse.class)))
+    @ApiResponse(responseCode = "400", description = "Missing formationId, or source is not a LIBRARY document",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Cannot read the source account or upload to this formation",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "404", description = "No such document or formation",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "Formation is archived",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PostMapping("/{id}/copies")
+    public ResponseEntity<DocumentResponse> copyToFormation(
+            @PathVariable Long id,
+            @Valid @RequestBody CopyDocumentRequest request,
+            @AuthenticationPrincipal AdacUserDetails principal) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(documentService.copyToFormation(id, request.getFormationId(), principal));
     }
 
     @Operation(summary = "Download a document", description = "Streams the file bytes, proxied from Supabase Storage.")

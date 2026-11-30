@@ -106,6 +106,32 @@ class StorageServiceImplTest {
         assertThat(captor.getValue().getBody()).isEqualTo("contenu".getBytes());
     }
 
+    // NOTES-08 : copie d'un support dans une formation, à partir des octets déjà stockés.
+    @Test
+    void uploadOfBytesSendsThemWithTheGivenContentType() {
+        when(restTemplate.exchange(eq(OBJECT_URI), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class)))
+                .thenReturn(ResponseEntity.ok().build());
+
+        String url = storageService.upload("copie".getBytes(), "formations/1/programme.pdf", "application/pdf");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<HttpEntity<byte[]>> captor = ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).exchange(eq(OBJECT_URI), eq(HttpMethod.POST), captor.capture(), eq(Void.class));
+        assertThat(url).isEqualTo(OBJECT_URI.toString());
+        assertThat(captor.getValue().getBody()).isEqualTo("copie".getBytes());
+        assertThat(captor.getValue().getHeaders().getContentType().toString()).isEqualTo("application/pdf");
+        assertThat(captor.getValue().getHeaders().getFirst("apikey")).isEqualTo("service-key");
+    }
+
+    @Test
+    void uploadOfBytesWrapsAnHttpFailureAsStorageException() {
+        when(restTemplate.exchange(eq(OBJECT_URI), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class)))
+                .thenThrow(new ResourceAccessException("timeout"));
+
+        assertThatThrownBy(() -> storageService.upload("copie".getBytes(), "formations/1/programme.pdf", "application/pdf"))
+                .isInstanceOf(StorageException.class);
+    }
+
     @Test
     void uploadWrapsAnHttpFailureAsStorageException() {
         MockMultipartFile file = new MockMultipartFile(

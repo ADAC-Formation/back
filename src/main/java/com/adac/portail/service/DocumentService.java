@@ -18,4 +18,6 @@ public interface DocumentService {
     DownloadedDocument downloadDocument(Long id, AdacUserDetails principal);
 
     void deleteDocument(Long id, AdacUserDetails principal);
+
+    DocumentResponse copyToFormation(Long documentId, Long formationId, AdacUserDetails principal);
 }

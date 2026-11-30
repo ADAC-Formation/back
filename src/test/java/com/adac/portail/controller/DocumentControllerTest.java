@@ -4,6 +4,7 @@ import com.adac.portail.dto.response.DocumentResponse;
 import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.entity.enums.Role;
 import com.adac.portail.exception.BadRequestException;
+import com.adac.portail.exception.ConflictException;
 import com.adac.portail.exception.ResourceNotFoundException;
 import com.adac.portail.exception.UnauthorizedException;
 import com.adac.portail.security.CustomUserDetailsService;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -254,5 +257,37 @@ class DocumentControllerTest {
     void getDocumentsWithUnknownCategoryReturnsBadRequest() throws Exception {
         mockMvc.perform(get("/api/documents").param("userId", "12").param("category", "AUTRE"))
                 .andExpect(status().isBadRequest());
+    }
+
+    // NOTES-08 : envoi d'un support dans une formation, en copie.
+    @Test
+    @WithMockAdacUser(role = Role.ADMIN)
+    void copyToFormationReturnsCreatedCopy() throws Exception {
+        when(documentService.copyToFormation(eq(40L), eq(7L), any()))
+                .thenReturn(DocumentResponse.builder().id(41L).formationId(7L).build());
+
+        mockMvc.perform(post("/api/documents/40/copies").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"formationId\": 7}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(41))
+                .andExpect(jsonPath("$.formationId").value(7));
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.ADMIN)
+    void copyWithoutFormationIdReturnsBadRequest() throws Exception {
+        mockMvc.perform(post("/api/documents/40/copies").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockAdacUser(role = Role.ADMIN)
+    void copyRefusedByTheServiceKeepsItsStatus() throws Exception {
+        doThrow(new ConflictException("La formation est archivée"))
+                .when(documentService).copyToFormation(eq(40L), eq(7L), any());
+
+        mockMvc.perform(post("/api/documents/40/copies").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"formationId\": 7}"))
+                .andExpect(status().isConflict());
     }
 }

@@ -35,15 +35,22 @@ public class StorageServiceImpl implements StorageService {
 
     @Override
     public String upload(MultipartFile file, String path, String contentType) {
+        byte[] content;
+        try {
+            content = file.getBytes();
+        } catch (IOException e) {
+            throw new StorageException("Échec de lecture du fichier à uploader", e);
+        }
+        return upload(content, path, contentType);
+    }
 
+    @Override
+    public String upload(byte[] content, String path, String contentType) {
         URI uri = URI.create(supabaseConfig.buildObjectUrl(path));
         HttpHeaders headers = authHeaders();
         headers.setContentType(MediaType.parseMediaType(contentType));
         try {
-            HttpEntity<byte[]> entity = new HttpEntity<>(file.getBytes(), headers);
-            restTemplate.exchange(uri, HttpMethod.POST, entity, Void.class);
-        } catch (IOException e) {
-            throw new StorageException("Échec de lecture du fichier à uploader", e);
+            restTemplate.exchange(uri, HttpMethod.POST, new HttpEntity<>(content, headers), Void.class);
         } catch (RestClientException e) {
             throw new StorageException("Échec de l'upload vers Supabase Storage", e);
         }
