@@ -5,6 +5,7 @@ import com.adac.portail.entity.Document;
 import com.adac.portail.entity.Formation;
 import com.adac.portail.entity.Inscription;
 import com.adac.portail.entity.User;
+import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.entity.enums.EntityType;
 import com.adac.portail.entity.enums.FormationStatus;
 import com.adac.portail.entity.enums.NotificationType;
@@ -47,6 +48,8 @@ public class DocumentServiceImpl implements DocumentService {
             "Seul un compte formateur a un parcours et des qualifications";
     private static final String NOT_OWN_ACCOUNT =
             "Vous ne pouvez accéder qu'à votre propre parcours et vos qualifications";
+    private static final String CATEGORY_WITHOUT_ACCOUNT =
+            "La catégorie ne s'applique qu'aux fichiers d'un compte formateur (userId)";
     private static final String ACCOUNT_SUSPENDED =
             "Le compte est suspendu : aucun nouveau fichier ne peut être déposé";
     private static final String QUALIFICATION_NOTIFICATION =
@@ -70,8 +73,9 @@ public class DocumentServiceImpl implements DocumentService {
 
     @Override
     public DocumentResponse uploadDocument(MultipartFile file, Long formationId, Long inscriptionId, Long userId,
-                                            AdacUserDetails principal) {
+                                            DocumentCategory category, AdacUserDetails principal) {
         assertExactlyOneTarget(formationId, inscriptionId, userId, EXACTLY_ONE_TARGET);
+        DocumentCategory accountCategory = accountCategory(userId, category);
         fileValidator.validate(file);
         String mimeType = fileValidator.canonicalMimeType(file.getOriginalFilename());
         User caller = principal.getUser();
@@ -114,6 +118,7 @@ public class DocumentServiceImpl implements DocumentService {
                     .formation(formation)
                     .inscription(inscription)
                     .owner(owner)
+                    .category(accountCategory)
                     .fileUrl(fileUrl)
                     .storagePath(path)
                     .build());
@@ -125,7 +130,9 @@ public class DocumentServiceImpl implements DocumentService {
         }
 
         if (owner != null) {
-            notifyChargeesOfQualification(saved, owner, caller);
+            if (accountCategory == DocumentCategory.QUALIFICATION) {
+                notifyChargeesOfQualification(saved, owner, caller);
+            }
         } else {
             notifyTargets(saved, formation, inscription);
         }
@@ -136,14 +143,15 @@ public class DocumentServiceImpl implements DocumentService {
     @Override
     @Transactional(readOnly = true)
     public List<DocumentResponse> getDocuments(Long formationId, Long inscriptionId, Long userId,
-                                               AdacUserDetails principal) {
+                                               DocumentCategory category, AdacUserDetails principal) {
         assertExactlyOneTarget(formationId, inscriptionId, userId,
                 "Fournir exactement un des paramètres formationId, inscriptionId ou userId");
+        DocumentCategory accountCategory = accountCategory(userId, category);
         User caller = principal.getUser();
         List<Document> documents;
         if (userId != null) {
             assertCanAccessAccount(userId, caller);
-            documents = documentRepository.findAllByOwner(findFormateurAccount(userId));
+            documents = documentRepository.findAllByOwnerAndCategory(findFormateurAccount(userId), accountCategory);
         } else if (formationId != null) {
             Formation formation = formationRepository.findById(formationId)
                     .orElseThrow(() -> new ResourceNotFoundException(FORMATION_NOT_FOUND));
@@ -207,6 +215,18 @@ public class DocumentServiceImpl implements DocumentService {
         if (targets != 1) {
             throw new BadRequestException(message);
         }
+    }
+
+    // Catégorie d'un document de compte : QUALIFICATION par défaut (le front d'avant NOTES-08 n'en envoie pas) ;
+    // refusée pour une formation ou une inscription. Null hors compte.
+    private static DocumentCategory accountCategory(Long userId, DocumentCategory category) {
+        if (userId == null) {
+            if (category != null) {
+                throw new BadRequestException(CATEGORY_WITHOUT_ACCOUNT);
+            }
+            return null;
+        }
+        return category != null ? category : DocumentCategory.QUALIFICATION;
     }
 
     // « Parcours et qualifications » (V4) : la chargée de formation sur tout compte, le formateur sur le sien seulement.

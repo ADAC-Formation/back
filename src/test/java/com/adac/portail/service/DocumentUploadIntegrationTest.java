@@ -91,7 +91,7 @@ class DocumentUploadIntegrationTest {
         Inscription inscription = saveInscription(FormationStatus.ACTIVE);
 
         DocumentResponse response = documentService.uploadDocument(
-                pdf(), null, inscription.getId(), null, new AdacUserDetails(stagiaire));
+                pdf(), null, inscription.getId(), null, null, new AdacUserDetails(stagiaire));
 
         assertThat(response.getFileName()).isEqualTo("attestation.pdf");
     }
@@ -101,7 +101,7 @@ class DocumentUploadIntegrationTest {
         Inscription inscription = saveInscription(FormationStatus.ACTIVE);
 
         DocumentResponse response = documentService.uploadDocument(
-                pdf(), null, inscription.getId(), null, new AdacUserDetails(chargee));
+                pdf(), null, inscription.getId(), null, null, new AdacUserDetails(chargee));
 
         assertThat(response.getFileName()).isEqualTo("attestation.pdf");
     }
@@ -111,7 +111,7 @@ class DocumentUploadIntegrationTest {
         Inscription inscription = saveInscription(FormationStatus.ARCHIVED);
 
         assertThatThrownBy(() -> documentService.uploadDocument(
-                pdf(), null, inscription.getId(), null, new AdacUserDetails(stagiaire)))
+                pdf(), null, inscription.getId(), null, null, new AdacUserDetails(stagiaire)))
                 .isInstanceOf(ConflictException.class);
     }
 

@@ -5,6 +5,7 @@ import com.adac.portail.entity.Document;
 import com.adac.portail.entity.Formation;
 import com.adac.portail.entity.Inscription;
 import com.adac.portail.entity.User;
+import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.entity.enums.FormationStatus;
 import com.adac.portail.entity.enums.Modalite;
 import com.adac.portail.entity.enums.Role;
@@ -44,6 +45,7 @@ class DocumentRepositoryTest {
                 .mimeType("application/pdf")
                 .uploadedBy(formateur)
                 .owner(formateur)
+                .category(DocumentCategory.QUALIFICATION)
                 .build());
 
         assertThat(documentRepository.findAllByOwner(formateur))
@@ -53,6 +55,69 @@ class DocumentRepositoryTest {
                     assertThat(document.getFormation()).isNull();
                     assertThat(document.getInscription()).isNull();
                 });
+    }
+
+    // NOTES-08 du front : les fichiers d'un compte sont rangés par catégorie (qualifications, supports à envoyer).
+    @Test
+    void accountDocumentsAreListedByOwnerAndCategory() {
+        User formateur = saveFormateur("document-repo-category@adac.fr");
+        documentRepository.saveAndFlush(accountDocument(formateur, "cv.pdf", DocumentCategory.QUALIFICATION));
+        documentRepository.saveAndFlush(accountDocument(formateur, "support.pdf", DocumentCategory.LIBRARY));
+
+        assertThat(documentRepository.findAllByOwnerAndCategory(formateur, DocumentCategory.LIBRARY))
+                .extracting(Document::getFileName)
+                .containsExactly("support.pdf");
+    }
+
+    @Test
+    void accountDocumentWithoutCategoryViolatesCheckConstraint() {
+        User formateur = saveFormateur("document-repo-no-category@adac.fr");
+
+        assertThatThrownBy(() -> documentRepository.saveAndFlush(accountDocument(formateur, "cv.pdf", null)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void formationDocumentWithCategoryViolatesCheckConstraint() {
+        User uploader = saveFormateur("document-repo-formation-category@adac.fr");
+        Formation formation = formationRepository.save(Formation.builder()
+                .intitule("Formation avec catégorie")
+                .dateDebut(LocalDate.of(2026, 7, 1))
+                .dateFin(LocalDate.of(2026, 7, 2))
+                .modalite(Modalite.VISIO)
+                .status(FormationStatus.ACTIVE)
+                .category(categoryRepository.findAll().get(0))
+                .createdBy(uploader)
+                .build());
+        Document document = accountDocument(uploader, "support.pdf", DocumentCategory.LIBRARY);
+        document.setOwner(null);
+        document.setFormation(formation);
+
+        assertThatThrownBy(() -> documentRepository.saveAndFlush(document))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private User saveFormateur(String email) {
+        return userRepository.save(User.builder()
+                .email(email)
+                .passwordHash("hashed")
+                .nom("Martin")
+                .prenom("Jeanne")
+                .role(Role.ADMIN)
+                .build());
+    }
+
+    private static Document accountDocument(User owner, String fileName, DocumentCategory category) {
+        return Document.builder()
+                .fileName(fileName)
+                .fileUrl("https://supabase.example/" + fileName)
+                .storagePath("users/" + owner.getId() + "/" + fileName)
+                .fileSize(1024L)
+                .mimeType("application/pdf")
+                .uploadedBy(owner)
+                .owner(owner)
+                .category(category)
+                .build();
     }
 
     @Test

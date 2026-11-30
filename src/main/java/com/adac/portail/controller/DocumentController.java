@@ -1,6 +1,7 @@
 package com.adac.portail.controller;
 
 import com.adac.portail.dto.response.DocumentResponse;
+import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.dto.response.ErrorResponse;
 import com.adac.portail.security.AdacUserDetails;
 import com.adac.portail.service.DocumentService;
@@ -39,10 +40,10 @@ public class DocumentController {
 
     private final DocumentService documentService;
 
-    @Operation(summary = "Upload a document", description = "multipart/form-data. Exactly one of formationId/inscriptionId/userId. SUPER_ADMIN any; ADMIN formationId (own formations) or userId (own account); STAGIAIRE inscriptionId (own) only. userId = a formateur account (Parcours et qualifications).")
+    @Operation(summary = "Upload a document", description = "multipart/form-data. Exactly one of formationId/inscriptionId/userId. SUPER_ADMIN any; ADMIN formationId (own formations) or userId (own account); STAGIAIRE inscriptionId (own) only. userId = a formateur account; with it, optional category QUALIFICATION (default, Parcours et qualifications) or LIBRARY (supports à envoyer).")
     @ApiResponse(responseCode = "201", description = "Created",
             content = @Content(schema = @Schema(implementation = DocumentResponse.class)))
-    @ApiResponse(responseCode = "400", description = "Not exactly one target, account is not a formateur, disallowed format, or file too large",
+    @ApiResponse(responseCode = "400", description = "Not exactly one target, category without userId or unknown, account is not a formateur, disallowed format, or file too large",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Insufficient role for this target",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -56,15 +57,16 @@ public class DocumentController {
             @RequestParam(required = false) Long formationId,
             @RequestParam(required = false) Long inscriptionId,
             @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) DocumentCategory category,
             @AuthenticationPrincipal AdacUserDetails principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(documentService.uploadDocument(file, formationId, inscriptionId, userId, principal));
+                .body(documentService.uploadDocument(file, formationId, inscriptionId, userId, category, principal));
     }
 
-    @Operation(summary = "List documents", description = "Exactly one of ?formationId, ?inscriptionId or ?userId. Visibility scoped by caller role — see docs/tech.md § 6.")
+    @Operation(summary = "List documents", description = "Exactly one of ?formationId, ?inscriptionId or ?userId; with ?userId, optional ?category (QUALIFICATION by default, or LIBRARY). Visibility scoped by caller role — see docs/tech.md § 6.")
     @ApiResponse(responseCode = "200", description = "OK",
             content = @Content(array = @ArraySchema(schema = @Schema(implementation = DocumentResponse.class))))
-    @ApiResponse(responseCode = "400", description = "Not exactly one query param given, or account is not a formateur",
+    @ApiResponse(responseCode = "400", description = "Not exactly one query param given, category without userId or unknown, or account is not a formateur",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Insufficient role for this target",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -73,8 +75,9 @@ public class DocumentController {
             @RequestParam(required = false) Long formationId,
             @RequestParam(required = false) Long inscriptionId,
             @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) DocumentCategory category,
             @AuthenticationPrincipal AdacUserDetails principal) {
-        return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, userId, principal));
+        return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, userId, category, principal));
     }
 
     @Operation(summary = "Download a document", description = "Streams the file bytes, proxied from Supabase Storage.")
