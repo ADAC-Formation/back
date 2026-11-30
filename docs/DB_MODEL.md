@@ -75,6 +75,7 @@ Fichiers uploadés sur Supabase Storage — métadonnées stockées en base.
 - PK : `id` (BIGSERIAL)
 - FK `formation_id` nullable : document visible par tous les inscrits à la formation
 - FK `inscription_id` nullable : document ciblé pour un stagiaire spécifique
+- FK `owner_user_id` nullable (V9) : fichier du compte d'un formateur, section « Parcours et qualifications » (CV, diplômes, indicateur Qualiopi 21)
 - **Contrainte CHECK : exactement un des deux FK est non-null**
 - `uploaded_by` : l'auteur de l'upload (admin, formateur, ou stagiaire pour ses propres docs)
 - `storage_path` (V5, TICKET-026) : chemin objet Supabase Storage brut (ex: `formations/1/<uuid>-programme.pdf`),
@@ -162,7 +163,7 @@ Tokens d'activation de compte et de réinitialisation de mot de passe.
   (utilisateur, interlocuteur), pas sur un message, et doit rester posé quand un nouveau message arrive
   (décision de Manon, 2026-11-30). Une ligne par paire archivée, propre à celui qui archive. `ON DELETE CASCADE`
   sur les deux FK : la ligne n'a aucun sens sans ses deux utilisateurs (aucun compte n'est supprimé aujourd'hui).
-- **Deux FK nullables dans `documents`** : pattern "polymorphic association" — `formation_id` XOR `inscription_id` non-null, garanti par une contrainte CHECK en SQL
+- **Trois FK nullables dans `documents`** : pattern "polymorphic association" — exactement une de `formation_id`, `inscription_id`, `owner_user_id` non-null (`num_nonnulls(...) = 1`), garanti par une contrainte CHECK en SQL (V9)
 - **`deleted_from_bell` dans `notifications`** : évite une table de jonction — simple flag pour distinguer la vue cloche (non lues, supprimables) de l'historique (tout conservé)
 - **`document_types` : portée et délai relatifs, pas de copie par formation** : la liste des pièces d'une formation
   est calculée à partir du catalogue (types « toutes » + types de sa catégorie) ; aucune table ne copie ce
