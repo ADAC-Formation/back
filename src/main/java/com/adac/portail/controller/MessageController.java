@@ -42,7 +42,7 @@ public class MessageController {
 
     private final MessageService messageService;
 
-    @Operation(summary = "List conversations", description = "One entry per correspondent, most recently active first.")
+    @Operation(summary = "List conversations", description = "One entry per correspondent, most recently active first, archived ones included (archived: true for the caller).")
     @ApiResponse(responseCode = "200", description = "OK")
     @GetMapping
     public ResponseEntity<List<ConversationResponse>> getConversations(@AuthenticationPrincipal AdacUserDetails principal) {
@@ -66,6 +66,30 @@ public class MessageController {
             @PathVariable @Parameter(description = "The other participant's user id") Long conversationId,
             @AuthenticationPrincipal AdacUserDetails principal) {
         messageService.markConversationAsRead(principal, conversationId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Archive a conversation for the caller", description = "Per user: the other participant still sees the conversation. A new message does not unarchive it. Idempotent.")
+    @ApiResponse(responseCode = "204", description = "No Content")
+    @ApiResponse(responseCode = "404", description = "No such user",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PatchMapping("/conversations/{conversationId}/archive")
+    public ResponseEntity<Void> archiveConversation(
+            @PathVariable @Parameter(description = "The other participant's user id") Long conversationId,
+            @AuthenticationPrincipal AdacUserDetails principal) {
+        messageService.archiveConversation(principal, conversationId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "Unarchive a conversation for the caller", description = "Idempotent: unarchiving a conversation that is not archived also returns 204.")
+    @ApiResponse(responseCode = "204", description = "No Content")
+    @ApiResponse(responseCode = "404", description = "No such user",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PatchMapping("/conversations/{conversationId}/unarchive")
+    public ResponseEntity<Void> unarchiveConversation(
+            @PathVariable @Parameter(description = "The other participant's user id") Long conversationId,
+            @AuthenticationPrincipal AdacUserDetails principal) {
+        messageService.unarchiveConversation(principal, conversationId);
         return ResponseEntity.noContent().build();
     }
 

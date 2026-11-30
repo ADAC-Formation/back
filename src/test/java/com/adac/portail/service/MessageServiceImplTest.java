@@ -17,6 +17,7 @@ import com.adac.portail.exception.ResourceNotFoundException;
 import com.adac.portail.exception.UnauthorizedException;
 import com.adac.portail.mapper.MessageMapper;
 import com.adac.portail.mapper.UserMapper;
+import com.adac.portail.repository.ConversationArchiveRepository;
 import com.adac.portail.repository.InscriptionRepository;
 import com.adac.portail.repository.MessageRecipientRepository;
 import com.adac.portail.repository.MessageRepository;
@@ -35,9 +36,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -75,6 +78,9 @@ class MessageServiceImplTest {
 
     @Mock
     private ActivationService activationService;
+
+    @Mock
+    private ConversationArchiveRepository conversationArchiveRepository;
 
     @InjectMocks
     private MessageServiceImpl messageService;
@@ -718,6 +724,84 @@ class MessageServiceImplTest {
         assertThat(result).extracting(ConversationResponse::getConversationId).containsExactly(3L, 2L);
         assertThat(result.get(0).getUnreadCount()).isEqualTo(2);
         assertThat(result.get(1).getUnreadCount()).isEqualTo(0);
+    }
+
+    @Test
+    void getConversationsFlagsOnlyTheConversationsTheCallerArchived() {
+        User currentUser = user(1L, Role.STAGIAIRE, true);
+        User archivedPartner = user(2L, Role.SUPER_ADMIN, true);
+        User activePartner = user(3L, Role.ADMIN, true);
+        when(messageRepository.findConversationPartnerIds(1L)).thenReturn(List.of(2L, 3L));
+        when(messageRepository.findLastMessageIdPerPartner(1L, List.of(2L, 3L))).thenReturn(
+                List.of(partnerLastMessageId(2L, 100L), partnerLastMessageId(3L, 101L)));
+        Message msgFor2 = Message.builder().id(100L).sender(archivedPartner).createdAt(OffsetDateTime.now().minusDays(1)).build();
+        Message msgFor3 = Message.builder().id(101L).sender(activePartner).createdAt(OffsetDateTime.now()).build();
+        when(messageRepository.findAllByIdWithSender(List.of(100L, 101L))).thenReturn(List.of(msgFor2, msgFor3));
+        when(messageRecipientRepository.findAllByMessageInAndRecipientIdIn(any(), any())).thenReturn(List.of());
+        when(messageRecipientRepository.countUnreadGroupedBySender(currentUser)).thenReturn(List.of());
+        when(userRepository.findAllById(List.of(2L, 3L))).thenReturn(List.of(archivedPartner, activePartner));
+        when(messageMapper.toResponse(msgFor2)).thenReturn(MessageResponse.builder().createdAt(msgFor2.getCreatedAt()).build());
+        when(messageMapper.toResponse(msgFor3)).thenReturn(MessageResponse.builder().createdAt(msgFor3.getCreatedAt()).build());
+        when(conversationArchiveRepository.findArchivedPartnerIds(1L)).thenReturn(Set.of(2L));
+
+        List<ConversationResponse> result = messageService.getConversations(principal(currentUser));
+
+        assertThat(result).extracting(ConversationResponse::getConversationId, ConversationResponse::isArchived)
+                .containsExactly(tuple(3L, false), tuple(2L, true));
+    }
+
+    @Test
+    void archiveConversationStoresTheFlagForTheCallerOnly() {
+        User me = user(1L, Role.STAGIAIRE, true);
+        when(userRepository.existsById(7L)).thenReturn(true);
+
+        messageService.archiveConversation(principal(me), 7L);
+
+        verify(conversationArchiveRepository).archive(1L, 7L);
+    }
+
+    @Test
+    void archiveConversationWithUnknownPartnerIsNotFound() {
+        User me = user(1L, Role.STAGIAIRE, true);
+        when(userRepository.existsById(404L)).thenReturn(false);
+
+        assertThatThrownBy(() -> messageService.archiveConversation(principal(me), 404L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verifyNoInteractions(conversationArchiveRepository);
+    }
+
+    @Test
+    void unarchiveConversationRemovesTheCallersFlag() {
+        User me = user(1L, Role.ADMIN, true);
+        when(userRepository.existsById(7L)).thenReturn(true);
+
+        messageService.unarchiveConversation(principal(me), 7L);
+
+        verify(conversationArchiveRepository).unarchive(1L, 7L);
+    }
+
+    @Test
+    void unarchiveConversationWithUnknownPartnerIsNotFound() {
+        User me = user(1L, Role.ADMIN, true);
+        when(userRepository.existsById(404L)).thenReturn(false);
+
+        assertThatThrownBy(() -> messageService.unarchiveConversation(principal(me), 404L))
+                .isInstanceOf(ResourceNotFoundException.class);
+
+        verifyNoInteractions(conversationArchiveRepository);
+    }
+
+    @Test
+    void sendMessageLeavesArchivedConversationsArchived() {
+        User sender = user(1L, Role.SUPER_ADMIN, true);
+        User recipient = user(2L, Role.STAGIAIRE, true);
+        when(userRepository.findById(2L)).thenReturn(Optional.of(recipient));
+        stubSendSucceeds(sender, recipient);
+
+        messageService.sendMessage(principal(sender), new SendMessageRequest("Salut", List.of(2L), null));
+
+        verifyNoInteractions(conversationArchiveRepository);
     }
 
     @Test

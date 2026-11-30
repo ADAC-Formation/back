@@ -485,3 +485,17 @@ Conserver la branche et les changements existants. Préserver les changements é
 - État Git observé : seuls les fichiers de ce correctif sont modifiés
 - Étape suivante : push et PR seulement sur demande de Manon
 - Risques, divergences ou décisions attendues : changement de contrat (`formationIds` devient obligatoire) : tout autre client qui créait un stagiaire sans formation reçoit désormais `400`. Le seul client connu est le front, déjà à jour (J11)
+
+## Fonctionnalité — Archiver une conversation (`feature/conversation-archive`, NOTES-20)
+
+- Outil ayant préparé le rapport : Claude Code (session de Manon, D66 du front ; plan validé par Manon le 2026-11-30, migration comprise)
+- Branche et HEAD observés : feature/conversation-archive / f63018f (= `origin/dev`) avant le commit
+- Statut de la fiche et de docs/TICKETS.md : sans ticket (NOTES-20, #91 du front ; Q23 de `points-pour-charlotte.md`)
+- Dépendances vérifiées : aucune ; part de `origin/dev` à jour. La PR #34 (`feature/conversation-formations`) touche aussi `ConversationResponse`, `MessageServiceImpl.getConversations` et `tech.md` §7 : petit conflit à résoudre par la branche fusionnée en second
+- Travail réalisé : migration `V8__add_conversation_archives.sql` (table `conversation_archives`, une ligne par paire (utilisateur, interlocuteur) archivée, UNIQUE, FK `ON DELETE CASCADE`), entité `ConversationArchive`, `ConversationArchiveRepository` (`archive` en `INSERT … ON CONFLICT DO NOTHING`, idempotent même en concurrence ; `unarchive` ; `findArchivedPartnerIds`). `PATCH /api/messages/conversations/{id}/archive` et `/unarchive` (`204`, `404` utilisateur inconnu, idempotents). `GET /api/messages` ajoute `archived` à chaque conversation, propre à l'appelant. Décisions de Manon : un nouveau message ne désarchive pas ; l'archivage ne marque rien comme lu
+- Tests exécutés : RED d'abord (endpoints `404`, table absente à la validation Hibernate, squelettes `UnsupportedOperationException`), puis GREEN. `mvn clean test` complet sur PostgreSQL 16 jetable neuf : 752 tests, 0 échec. `FlywayMigrationTest` attend désormais V8. Note : l'échec « attend V7, dev contient V8 » signalé dans les deux rapports précédents venait d'un `target/` périmé (V8 de la branche locale non poussée `feature/document-checklist`), pas de `origin/dev`, qui s'arrêtait à V7 ; `mvn clean` le fait disparaître
+- Revue : pas d'agent `review-code` ni de skills `java-springboot` / `spring-boot-test-patterns` dans cet environnement : signalé ; diff relu à la main. Aucun BLOCKING ni CRITICAL. SUGGESTIONS non appliquées : (1) `404` sur un identifiant inconnu permet à un utilisateur connecté de savoir si un id existe, comme `PATCH …/read` déjà en place ; (2) on peut archiver une paire sans aucun message (ligne sans effet visible) ; le front ne propose l'action que sur une conversation existante
+- Documentation mise à jour : docs/tech.md (§7 et `ConversationResponse`), docs/DB_MODEL.mmd, docs/DB_MODEL.md, descriptions Swagger, ce rapport ; journal du front `docs/charlotte/changements-back.md`
+- État Git observé : seuls les fichiers de cette fonctionnalité sont modifiés
+- Étape suivante : push et PR seulement sur demande de Manon
+- Risques, divergences ou décisions attendues : changement de schéma (D66 cas 3, validé par Manon, à relire par Charlotte, Q23). Conflit de numéro de migration si `feature/document-checklist` (locale, V8) devait un jour être reprise : la renuméroter

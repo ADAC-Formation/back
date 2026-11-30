@@ -670,6 +670,7 @@ Liste des conversations (derniers messages de chaque fil).
 // 200 OK → ConversationResponse[]
 // Triées par date DESC (plus récent en premier)
 ```
+> Les conversations archivées par l'appelant sont incluses, avec `archived: true` (le client les range à part).
 
 ### GET /api/messages/recipients
 Liste des utilisateurs que l'appelant peut contacter (mêmes règles de rôle que `POST /send`, l'appelant est exclu).
@@ -679,6 +680,21 @@ Liste des utilisateurs que l'appelant peut contacter (mêmes règles de rôle qu
 
 ### PATCH /api/messages/conversations/{conversationId}/read
 Marque comme lus tous les messages non lus reçus de l'autre participant (`conversationId` = id de cet utilisateur). Idempotent.
+```json
+// 204 No Content
+// 404 — utilisateur inconnu
+```
+
+### PATCH /api/messages/conversations/{conversationId}/archive
+Archive la conversation **pour l'appelant seulement** : l'autre participant la voit toujours. Un nouveau message
+ne la désarchive pas, et l'archivage ne marque rien comme lu. Idempotent.
+```json
+// 204 No Content
+// 404 — utilisateur inconnu
+```
+
+### PATCH /api/messages/conversations/{conversationId}/unarchive
+Remet la conversation dans la liste principale de l'appelant. Idempotent (`204` aussi si elle n'était pas archivée).
 ```json
 // 204 No Content
 // 404 — utilisateur inconnu
@@ -926,6 +942,7 @@ pièce jointe (`capture.png|jpg|webp`).
 | participant | UserResponse | UserResponse | l'autre personne |
 | lastMessage | MessageResponse | MessageResponse | |
 | unreadCount | int | number | |
+| archived | boolean | boolean | `true` si l'appelant a archivé cette conversation (propre à chacun) |
 
 ### NotificationResponse
 | Champ Java | Type Java | Type JS | Notes |

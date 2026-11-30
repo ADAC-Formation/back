@@ -94,6 +94,13 @@ Table de jonction Message ↔ Destinataire, porte l'horodatage de lecture.
 - `read_at` : NULL = non lu, valeur = lu le (date)
 - Contrainte UNIQUE sur (message_id, recipient_id)
 
+### conversation_archives
+Conversations archivées, propres à chaque utilisateur (V8, NOTES-20 du front).
+- PK : `id` (BIGSERIAL)
+- FK `user_id → users.id` (qui archive) + FK `partner_id → users.id` (l'autre participant), `ON DELETE CASCADE`
+- `archived_at` : date de l'archivage
+- Contrainte UNIQUE sur (user_id, partner_id) ; pas de ligne = conversation non archivée
+
 ### notifications
 Une notification générée pour un utilisateur suite à un événement.
 - PK : `id` (BIGSERIAL)
@@ -135,6 +142,7 @@ Tokens d'activation de compte et de réinitialisation de mot de passe.
 | users | 1:N | messages | Un utilisateur envoie plusieurs messages |
 | messages | 1:N | message_recipients | Un message a plusieurs destinataires |
 | users | 1:N | message_recipients | Un utilisateur reçoit plusieurs messages |
+| users | 1:N | conversation_archives | Un utilisateur archive plusieurs conversations (et peut être l'interlocuteur archivé) |
 | users | 1:N | notifications | Un utilisateur reçoit plusieurs notifications |
 | users | 1:N | activation_tokens | Un utilisateur a plusieurs tokens (activation + reset) |
 
@@ -150,6 +158,10 @@ Tokens d'activation de compte et de réinitialisation de mot de passe.
   confirmé par les stories (messagerie individuelle 1:1, messagerie groupée = diffusion sans fil partagé). Un
   fil est calculé à la volée en filtrant `messages`/`message_recipients` sur cette paire, pas besoin de le
   persister. `conversationId` côté API = l'`id` de l'autre participant (voir `tech.md`).
+- **`conversation_archives` plutôt qu'un flag sur `message_recipients`** : l'archivage porte sur la paire
+  (utilisateur, interlocuteur), pas sur un message, et doit rester posé quand un nouveau message arrive
+  (décision de Manon, 2026-11-30). Une ligne par paire archivée, propre à celui qui archive. `ON DELETE CASCADE`
+  sur les deux FK : la ligne n'a aucun sens sans ses deux utilisateurs (aucun compte n'est supprimé aujourd'hui).
 - **Deux FK nullables dans `documents`** : pattern "polymorphic association" — `formation_id` XOR `inscription_id` non-null, garanti par une contrainte CHECK en SQL
 - **`deleted_from_bell` dans `notifications`** : évite une table de jonction — simple flag pour distinguer la vue cloche (non lues, supprimables) de l'historique (tout conservé)
 - **`document_types` : portée et délai relatifs, pas de copie par formation** : la liste des pièces d'une formation

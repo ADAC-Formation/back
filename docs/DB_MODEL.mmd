@@ -95,6 +95,13 @@ erDiagram
         timestamptz read_at "nullable — NULL = non lu"
     }
 
+    conversation_archives {
+        bigserial id PK
+        bigint user_id FK "NOT NULL — qui a archivé"
+        bigint partner_id FK "NOT NULL — l'autre participant"
+        timestamptz archived_at "DEFAULT NOW()"
+    }
+
     notifications {
         bigserial id PK
         bigint recipient_id FK "NOT NULL"
@@ -132,5 +139,7 @@ erDiagram
     users ||--o{ messages : "a envoyé"
     messages ||--o{ message_recipients : "est reçu par"
     users ||--o{ message_recipients : "reçoit des messages"
+    users ||--o{ conversation_archives : "archive des conversations (user_id)"
+    users ||--o{ conversation_archives : "est l'interlocuteur archivé (partner_id)"
     users ||--o{ notifications : "reçoit des notifications"
     users ||--o{ activation_tokens : "a des tokens"

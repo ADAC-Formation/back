@@ -26,4 +26,8 @@ public interface MessageService {
     void markConversationAsRead(AdacUserDetails principal, Long conversationId);
 
     void markAsRead(AdacUserDetails principal, Long messageId);
+
+    void archiveConversation(AdacUserDetails principal, Long conversationId);
+
+    void unarchiveConversation(AdacUserDetails principal, Long conversationId);
 }
