@@ -10,5 +10,6 @@ public interface DocumentMapper {
 
     @Mapping(target = "formationId", source = "formation.id")
     @Mapping(target = "inscriptionId", source = "inscription.id")
+    @Mapping(target = "userId", source = "owner.id")
     DocumentResponse toResponse(Document document);
 }

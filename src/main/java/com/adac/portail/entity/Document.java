@@ -58,6 +58,12 @@ public class Document {
     @JoinColumn(name = "inscription_id")
     private Inscription inscription;
 
+    // Compte propriétaire (« Parcours et qualifications » d'un formateur, NOTES-07) ; exactement une des trois cibles
+    // formation, inscription ou compte est renseignée (contrainte chk_documents_exactly_one_target, V9).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_user_id")
+    private User owner;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;

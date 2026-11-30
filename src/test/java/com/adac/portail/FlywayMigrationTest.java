@@ -29,9 +29,9 @@ class FlywayMigrationTest {
     private EntityManagerFactory entityManagerFactory;
 
     @Test
-    void flywayMigratedV8AndHibernateOnlyValidates() {
+    void flywayMigratedV9AndHibernateOnlyValidates() {
 
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
         assertThat(flyway.info().current().getState()).isEqualTo(MigrationState.SUCCESS);
 
         assertThat(entityManagerFactory.getProperties().get("hibernate.hbm2ddl.auto"))
@@ -55,10 +55,10 @@ class FlywayMigrationTest {
     }
 
     @Test
-    void flywaySchemaHistoryContainsSuccessfulV3ThroughV8Migrations() throws Exception {
+    void flywaySchemaHistoryContainsSuccessfulV3ThroughV9Migrations() throws Exception {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
-            for (String version : new String[] {"3", "4", "5", "6", "7", "8"}) {
+            for (String version : new String[] {"3", "4", "5", "6", "7", "8", "9"}) {
                 try (ResultSet resultSet = statement.executeQuery(
                         "SELECT success FROM flyway_schema_history WHERE version = '" + version + "'")) {
                     assertThat(resultSet.next())

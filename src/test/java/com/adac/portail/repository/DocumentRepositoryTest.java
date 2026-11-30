@@ -25,6 +25,70 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("dev")
 class DocumentRepositoryTest {
 
+    // NOTES-07 du front : un document peut appartenir au compte d'un formateur (« Parcours et qualifications »).
+    @Test
+    void documentOwnedByAccountIsListedByOwner() {
+        User formateur = userRepository.save(User.builder()
+                .email("document-repo-owner@adac.fr")
+                .passwordHash("hashed")
+                .nom("Martin")
+                .prenom("Jeanne")
+                .role(Role.ADMIN)
+                .build());
+
+        documentRepository.saveAndFlush(Document.builder()
+                .fileName("cv.pdf")
+                .fileUrl("https://supabase.example/cv.pdf")
+                .storagePath("users/1/cv.pdf")
+                .fileSize(1024L)
+                .mimeType("application/pdf")
+                .uploadedBy(formateur)
+                .owner(formateur)
+                .build());
+
+        assertThat(documentRepository.findAllByOwner(formateur))
+                .singleElement()
+                .satisfies(document -> {
+                    assertThat(document.getOwner().getId()).isEqualTo(formateur.getId());
+                    assertThat(document.getFormation()).isNull();
+                    assertThat(document.getInscription()).isNull();
+                });
+    }
+
+    @Test
+    void documentWithFormationAndOwnerViolatesCheckConstraint() {
+        User uploader = userRepository.save(User.builder()
+                .email("document-repo-owner-both@adac.fr")
+                .passwordHash("hashed")
+                .nom("Admin")
+                .prenom("Super")
+                .role(Role.SUPER_ADMIN)
+                .build());
+        Formation formation = formationRepository.save(Formation.builder()
+                .intitule("Formation et compte")
+                .dateDebut(LocalDate.of(2026, 6, 1))
+                .dateFin(LocalDate.of(2026, 6, 2))
+                .modalite(Modalite.VISIO)
+                .status(FormationStatus.ACTIVE)
+                .category(categoryRepository.findAll().get(0))
+                .createdBy(uploader)
+                .build());
+
+        Document document = Document.builder()
+                .fileName("both.pdf")
+                .fileUrl("https://supabase.example/both.pdf")
+                .storagePath("both.pdf")
+                .fileSize(512L)
+                .mimeType("application/pdf")
+                .uploadedBy(uploader)
+                .formation(formation)
+                .owner(uploader)
+                .build();
+
+        assertThatThrownBy(() -> documentRepository.saveAndFlush(document))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     @Autowired
     private UserRepository userRepository;
 
