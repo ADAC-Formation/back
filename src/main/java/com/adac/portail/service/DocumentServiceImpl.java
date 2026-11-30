@@ -17,6 +17,7 @@ import com.adac.portail.mapper.DocumentMapper;
 import com.adac.portail.repository.DocumentRepository;
 import com.adac.portail.repository.FormationRepository;
 import com.adac.portail.repository.InscriptionRepository;
+import com.adac.portail.repository.UserRepository;
 import com.adac.portail.security.AdacUserDetails;
 import com.adac.portail.utils.FileValidator;
 import com.adac.portail.utils.StorageKeys;
@@ -39,8 +40,17 @@ public class DocumentServiceImpl implements DocumentService {
     private static final String DOCUMENT_NOT_FOUND = "Document introuvable";
     private static final String FORMATION_NOT_FOUND = "Formation introuvable";
     private static final String INSCRIPTION_NOT_FOUND = "Inscription introuvable";
+    private static final String USER_NOT_FOUND = "Utilisateur introuvable";
     private static final String EXACTLY_ONE_TARGET =
-            "Un document doit être lié à exactement une formation ou une inscription";
+            "Un document doit être lié à exactement une formation, une inscription ou un compte formateur";
+    private static final String NOT_A_FORMATEUR =
+            "Seul un compte formateur a un parcours et des qualifications";
+    private static final String NOT_OWN_ACCOUNT =
+            "Vous ne pouvez accéder qu'à votre propre parcours et vos qualifications";
+    private static final String ACCOUNT_SUSPENDED =
+            "Le compte est suspendu : aucun nouveau fichier ne peut être déposé";
+    private static final String QUALIFICATION_NOTIFICATION =
+            "%s %s a ajouté un fichier à son parcours et ses qualifications";
     private static final String NOT_OWN_FORMATION_UPLOAD =
             "Vous ne pouvez déposer un document que sur vos propres formations";
     private static final String FORMATION_ARCHIVED =
@@ -55,21 +65,29 @@ public class DocumentServiceImpl implements DocumentService {
     private final StorageService storageService;
     private final FileValidator fileValidator;
     private final NotificationService notificationService;
+    private final UserRepository userRepository;
+    private final ActivationService activationService;
 
     @Override
-    public DocumentResponse uploadDocument(MultipartFile file, Long formationId, Long inscriptionId,
+    public DocumentResponse uploadDocument(MultipartFile file, Long formationId, Long inscriptionId, Long userId,
                                             AdacUserDetails principal) {
-        if ((formationId == null) == (inscriptionId == null)) {
-            throw new BadRequestException(EXACTLY_ONE_TARGET);
-        }
+        assertExactlyOneTarget(formationId, inscriptionId, userId, EXACTLY_ONE_TARGET);
         fileValidator.validate(file);
         String mimeType = fileValidator.canonicalMimeType(file.getOriginalFilename());
         User caller = principal.getUser();
 
         Formation formation = null;
         Inscription inscription = null;
+        User owner = null;
         String path;
-        if (formationId != null) {
+        if (userId != null) {
+            assertCanAccessAccount(userId, caller);
+            owner = findFormateurAccount(userId);
+            if (isSuspended(owner)) {
+                throw new ConflictException(ACCOUNT_SUSPENDED);
+            }
+            path = "users/%d/%s-%s".formatted(userId, UUID.randomUUID(), StorageKeys.safeFileName(file.getOriginalFilename()));
+        } else if (formationId != null) {
             formation = formationRepository.findById(formationId)
                     .orElseThrow(() -> new ResourceNotFoundException(FORMATION_NOT_FOUND));
             assertCanUploadToFormation(formation, caller);
@@ -95,6 +113,7 @@ public class DocumentServiceImpl implements DocumentService {
                     .uploadedBy(caller)
                     .formation(formation)
                     .inscription(inscription)
+                    .owner(owner)
                     .fileUrl(fileUrl)
                     .storagePath(path)
                     .build());
@@ -105,20 +124,27 @@ public class DocumentServiceImpl implements DocumentService {
             throw e;
         }
 
-        notifyTargets(saved, formation, inscription);
+        if (owner != null) {
+            notifyChargeesOfQualification(saved, owner, caller);
+        } else {
+            notifyTargets(saved, formation, inscription);
+        }
 
         return documentMapper.toResponse(saved);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<DocumentResponse> getDocuments(Long formationId, Long inscriptionId, AdacUserDetails principal) {
-        if ((formationId == null) == (inscriptionId == null)) {
-            throw new BadRequestException("Fournir exactement un des deux paramètres formationId ou inscriptionId");
-        }
+    public List<DocumentResponse> getDocuments(Long formationId, Long inscriptionId, Long userId,
+                                               AdacUserDetails principal) {
+        assertExactlyOneTarget(formationId, inscriptionId, userId,
+                "Fournir exactement un des paramètres formationId, inscriptionId ou userId");
         User caller = principal.getUser();
         List<Document> documents;
-        if (formationId != null) {
+        if (userId != null) {
+            assertCanAccessAccount(userId, caller);
+            documents = documentRepository.findAllByOwner(findFormateurAccount(userId));
+        } else if (formationId != null) {
             Formation formation = formationRepository.findById(formationId)
                     .orElseThrow(() -> new ResourceNotFoundException(FORMATION_NOT_FOUND));
             assertCanViewFormationDocuments(formation, caller);
@@ -138,7 +164,9 @@ public class DocumentServiceImpl implements DocumentService {
         Document document = documentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(DOCUMENT_NOT_FOUND));
         User caller = principal.getUser();
-        if (document.getFormation() != null) {
+        if (document.getOwner() != null) {
+            assertCanAccessAccount(document.getOwner().getId(), caller);
+        } else if (document.getFormation() != null) {
             assertCanViewFormationDocuments(document.getFormation(), caller);
         } else {
             assertCanViewInscriptionDocuments(document.getInscription(), caller);
@@ -153,12 +181,17 @@ public class DocumentServiceImpl implements DocumentService {
         Document document = documentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException(DOCUMENT_NOT_FOUND));
         User caller = principal.getUser();
-        if (caller.getRole() != Role.SUPER_ADMIN && !document.getUploadedBy().getId().equals(caller.getId())) {
-            throw new UnauthorizedException("Vous ne pouvez supprimer que vos propres documents");
+        if (document.getOwner() != null) {
+            // Le formateur gère tout son dossier, y compris un fichier déposé par la chargée de formation (design D-2).
+            assertCanAccessAccount(document.getOwner().getId(), caller);
+        } else {
+            if (caller.getRole() != Role.SUPER_ADMIN && !document.getUploadedBy().getId().equals(caller.getId())) {
+                throw new UnauthorizedException("Vous ne pouvez supprimer que vos propres documents");
+            }
+            assertNotArchived(document.getFormation() != null
+                    ? document.getFormation()
+                    : document.getInscription() != null ? document.getInscription().getFormation() : null);
         }
-        assertNotArchived(document.getFormation() != null
-                ? document.getFormation()
-                : document.getInscription() != null ? document.getInscription().getFormation() : null);
         String path = document.getStoragePath();
         documentRepository.delete(document);
         try {
@@ -167,6 +200,37 @@ public class DocumentServiceImpl implements DocumentService {
 
             log.error("Failed to delete storage object {} for deleted document {}", path, id, e);
         }
+    }
+
+    private static void assertExactlyOneTarget(Long formationId, Long inscriptionId, Long userId, String message) {
+        int targets = (formationId != null ? 1 : 0) + (inscriptionId != null ? 1 : 0) + (userId != null ? 1 : 0);
+        if (targets != 1) {
+            throw new BadRequestException(message);
+        }
+    }
+
+    // « Parcours et qualifications » (V4) : la chargée de formation sur tout compte, le formateur sur le sien seulement.
+    private static void assertCanAccessAccount(Long accountId, User caller) {
+        boolean allowed = caller.getRole() == Role.SUPER_ADMIN
+                || caller.getRole() == Role.ADMIN && caller.getId().equals(accountId);
+        if (!allowed) {
+            throw new UnauthorizedException(NOT_OWN_ACCOUNT);
+        }
+    }
+
+    private User findFormateurAccount(Long userId) {
+        User account = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException(USER_NOT_FOUND));
+        if (account.getRole() != Role.ADMIN) {
+            throw new BadRequestException(NOT_A_FORMATEUR);
+        }
+        return account;
+    }
+
+    // Suspendu = inactif après une activation (même règle que les notifications) ; un compte jamais activé accepte
+    // les dépôts, la chargée peut préparer le dossier (V7, design D-3).
+    private boolean isSuspended(User account) {
+        return !account.isActive() && activationService.hasEverActivated(account);
     }
 
     private void assertNotArchived(Formation formation) {
@@ -227,6 +291,24 @@ public class DocumentServiceImpl implements DocumentService {
 
     private boolean isOwnFormation(Formation formation, User caller) {
         return formation.getFormateur() != null && formation.getFormateur().getId().equals(caller.getId());
+    }
+
+    // Seul un dépôt du formateur lui-même prévient les chargées de formation actives, dans la cloche seulement (V9, V11).
+    private void notifyChargeesOfQualification(Document document, User owner, User caller) {
+        if (!owner.getId().equals(caller.getId())) {
+            return;
+        }
+        String content = QUALIFICATION_NOTIFICATION.formatted(owner.getPrenom(), owner.getNom());
+        try {
+            for (User chargee : userRepository.findAllByRole(Role.SUPER_ADMIN)) {
+                if (chargee.isActive()) {
+                    notificationService.notify(chargee.getId(), NotificationType.QUALIFICATION_UPLOADED, content,
+                            EntityType.USER, owner.getId());
+                }
+            }
+        } catch (RuntimeException e) {
+            log.warn("Notification failed for qualification document {}", document.getId(), e);
+        }
     }
 
     private void notifyTargets(Document document, Formation formation, Inscription inscription) {

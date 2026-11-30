@@ -54,13 +54,13 @@ public class NotificationServiceImpl implements NotificationService {
                 .entityType(entityType)
                 .entityId(entityId)
                 .build());
-        if (!sameNotificationStillUnread && !isSuspended(recipient)) {
+        if (type.sendsEmail() && !sameNotificationStillUnread && !isSuspended(recipient)) {
             emailAfterCommit(recipient, storedContent, pathFor(entityType, entityId));
         }
     }
 
     // Chaque notification part aussi par e-mail, sauf si une notification non lue du même type pour la même chose
-    // en a déjà annoncé une (décisions M2 et M4 du front). Après le commit : jamais d'e-mail pour une notification
+    // en a déjà annoncé une (décisions M2 et M4 du front) ou si son type reste dans la cloche (V9, NOTES-07). Après le commit : jamais d'e-mail pour une notification
     // annulée par un rollback.
     private void emailAfterCommit(User recipient, String content, String path) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -89,6 +89,7 @@ public class NotificationServiceImpl implements NotificationService {
         return switch (entityType) {
             case MESSAGE -> "/messages/" + entityId;
             case FORMATION -> "/formations/" + entityId;
+            case USER -> "/admin/formateurs/" + entityId;
         };
     }
 
