@@ -1,6 +1,9 @@
 package com.adac.portail.entity;
 
+import com.adac.portail.entity.enums.DocumentCategory;
 import jakarta.persistence.Column;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
@@ -63,6 +66,12 @@ public class Document {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "owner_user_id")
     private User owner;
+
+    // Catégorie d'un document de compte (NOTES-08) : renseignée si et seulement si `owner` l'est
+    // (contrainte chk_documents_category_for_account, V10).
+    @Enumerated(EnumType.STRING)
+    @Column(name = "category", length = 20)
+    private DocumentCategory category;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

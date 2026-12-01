@@ -17,6 +17,7 @@ import com.adac.portail.security.AdacUserDetails;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,7 +76,7 @@ class DocumentUploadIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        when(storageService.upload(any(), anyString(), anyString())).thenReturn("https://storage.test/file.pdf");
+        when(storageService.upload(any(MultipartFile.class), anyString(), anyString())).thenReturn("https://storage.test/file.pdf");
         deleteTestData();
         chargee = saveUser("doc-upload-chargee@adac.fr", Role.SUPER_ADMIN);
         stagiaire = saveUser("doc-upload-stagiaire@adac.fr", Role.STAGIAIRE);
@@ -91,7 +92,7 @@ class DocumentUploadIntegrationTest {
         Inscription inscription = saveInscription(FormationStatus.ACTIVE);
 
         DocumentResponse response = documentService.uploadDocument(
-                pdf(), null, inscription.getId(), null, new AdacUserDetails(stagiaire));
+                pdf(), null, inscription.getId(), null, null, new AdacUserDetails(stagiaire));
 
         assertThat(response.getFileName()).isEqualTo("attestation.pdf");
     }
@@ -101,7 +102,7 @@ class DocumentUploadIntegrationTest {
         Inscription inscription = saveInscription(FormationStatus.ACTIVE);
 
         DocumentResponse response = documentService.uploadDocument(
-                pdf(), null, inscription.getId(), null, new AdacUserDetails(chargee));
+                pdf(), null, inscription.getId(), null, null, new AdacUserDetails(chargee));
 
         assertThat(response.getFileName()).isEqualTo("attestation.pdf");
     }
@@ -111,7 +112,7 @@ class DocumentUploadIntegrationTest {
         Inscription inscription = saveInscription(FormationStatus.ARCHIVED);
 
         assertThatThrownBy(() -> documentService.uploadDocument(
-                pdf(), null, inscription.getId(), null, new AdacUserDetails(stagiaire)))
+                pdf(), null, inscription.getId(), null, null, new AdacUserDetails(stagiaire)))
                 .isInstanceOf(ConflictException.class);
     }
 

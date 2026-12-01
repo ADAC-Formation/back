@@ -1,6 +1,8 @@
 package com.adac.portail.controller;
 
+import com.adac.portail.dto.request.CopyDocumentRequest;
 import com.adac.portail.dto.response.DocumentResponse;
+import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.dto.response.ErrorResponse;
 import com.adac.portail.security.AdacUserDetails;
 import com.adac.portail.service.DocumentService;
@@ -12,6 +14,7 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,10 +43,10 @@ public class DocumentController {
 
     private final DocumentService documentService;
 
-    @Operation(summary = "Upload a document", description = "multipart/form-data. Exactly one of formationId/inscriptionId/userId. SUPER_ADMIN any; ADMIN formationId (own formations) or userId (own account); STAGIAIRE inscriptionId (own) only. userId = a formateur account (Parcours et qualifications).")
+    @Operation(summary = "Upload a document", description = "multipart/form-data. Exactly one of formationId/inscriptionId/userId. SUPER_ADMIN any; ADMIN formationId (own formations) or userId (own account); STAGIAIRE inscriptionId (own) only. userId = a formateur account; with it, optional category QUALIFICATION (default, Parcours et qualifications) or LIBRARY (supports à envoyer).")
     @ApiResponse(responseCode = "201", description = "Created",
             content = @Content(schema = @Schema(implementation = DocumentResponse.class)))
-    @ApiResponse(responseCode = "400", description = "Not exactly one target, account is not a formateur, disallowed format, or file too large",
+    @ApiResponse(responseCode = "400", description = "Not exactly one target, category without userId or unknown, account is not a formateur, disallowed format, or file too large",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Insufficient role for this target",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -56,15 +60,16 @@ public class DocumentController {
             @RequestParam(required = false) Long formationId,
             @RequestParam(required = false) Long inscriptionId,
             @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) DocumentCategory category,
             @AuthenticationPrincipal AdacUserDetails principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(documentService.uploadDocument(file, formationId, inscriptionId, userId, principal));
+                .body(documentService.uploadDocument(file, formationId, inscriptionId, userId, category, principal));
     }
 
-    @Operation(summary = "List documents", description = "Exactly one of ?formationId, ?inscriptionId or ?userId. Visibility scoped by caller role — see docs/tech.md § 6.")
+    @Operation(summary = "List documents", description = "Exactly one of ?formationId, ?inscriptionId or ?userId; with ?userId, optional ?category (QUALIFICATION by default, or LIBRARY). Visibility scoped by caller role — see docs/tech.md § 6.")
     @ApiResponse(responseCode = "200", description = "OK",
             content = @Content(array = @ArraySchema(schema = @Schema(implementation = DocumentResponse.class))))
-    @ApiResponse(responseCode = "400", description = "Not exactly one query param given, or account is not a formateur",
+    @ApiResponse(responseCode = "400", description = "Not exactly one query param given, category without userId or unknown, or account is not a formateur",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @ApiResponse(responseCode = "403", description = "Insufficient role for this target",
             content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -73,8 +78,29 @@ public class DocumentController {
             @RequestParam(required = false) Long formationId,
             @RequestParam(required = false) Long inscriptionId,
             @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) DocumentCategory category,
             @AuthenticationPrincipal AdacUserDetails principal) {
-        return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, userId, principal));
+        return ResponseEntity.ok(documentService.getDocuments(formationId, inscriptionId, userId, category, principal));
+    }
+
+    @Operation(summary = "Send a library document to a formation", description = "Copies a LIBRARY document of a formateur account into a formation: new formation document, same file, uploaded by the caller (NOTES-08). Caller must be able to read the source account (SUPER_ADMIN, or the formateur himself) and to upload to the formation (SUPER_ADMIN any; ADMIN own formations). Notifies the formation's stagiaires like an upload.")
+    @ApiResponse(responseCode = "201", description = "Created — the copy",
+            content = @Content(schema = @Schema(implementation = DocumentResponse.class)))
+    @ApiResponse(responseCode = "400", description = "Missing formationId, or source is not a LIBRARY document",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Cannot read the source account or upload to this formation",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "404", description = "No such document or formation",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "409", description = "Formation is archived",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @PostMapping("/{id}/copies")
+    public ResponseEntity<DocumentResponse> copyToFormation(
+            @PathVariable Long id,
+            @Valid @RequestBody CopyDocumentRequest request,
+            @AuthenticationPrincipal AdacUserDetails principal) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(documentService.copyToFormation(id, request.getFormationId(), principal));
     }
 
     @Operation(summary = "Download a document", description = "Streams the file bytes, proxied from Supabase Storage.")

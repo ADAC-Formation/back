@@ -3,6 +3,7 @@ package com.adac.portail.mapper;
 import com.adac.portail.entity.Document;
 import com.adac.portail.entity.Formation;
 import com.adac.portail.entity.User;
+import com.adac.portail.entity.enums.DocumentCategory;
 import com.adac.portail.entity.enums.Role;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -48,8 +49,9 @@ class DocumentMapperTest {
     }
 
     @Test
-    void formationDocumentHasNullUserId() {
+    void formationDocumentHasNullUserIdAndCategory() {
         assertThat(toJson().get("userId").isNull()).isTrue();
+        assertThat(toJson().get("category").isNull()).isTrue();
     }
 
     @Test
@@ -58,11 +60,12 @@ class DocumentMapperTest {
                 .role(Role.ADMIN).passwordHash("secret").build();
         Document document = Document.builder().id(2L).fileName("cv.pdf").fileSize(10L)
                 .mimeType("application/pdf").fileUrl("https://supabase/y").storagePath("users/12/cv.pdf")
-                .uploadedBy(formateur).owner(formateur).build();
+                .uploadedBy(formateur).owner(formateur).category(DocumentCategory.LIBRARY).build();
 
         JsonNode json = objectMapper.valueToTree(documentMapper.toResponse(document));
 
         assertThat(json.get("userId").asLong()).isEqualTo(12L);
+        assertThat(json.get("category").asText()).isEqualTo("LIBRARY");
         assertThat(json.get("formationId").isNull()).isTrue();
         assertThat(json.get("inscriptionId").isNull()).isTrue();
     }
